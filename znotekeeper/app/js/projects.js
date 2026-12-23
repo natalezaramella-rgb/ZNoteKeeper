@@ -315,7 +315,6 @@ function cardHTML(p, lf) {
     <span class="handle pgrab" data-a="drag" aria-label="Trascina per cambiare ${esc(lf.name.toLowerCase())}">${ic('drag')}</span>
     <span class="pt"><span class="pdot" style="--pc:${p.d.color || 'var(--line)'}"></span><span class="nm">${esc(title(p))}</span>${badgeHTML(p.id)}</span>
     ${mdText(p.d.desc) ? `<span class="pd md">${mdPreview(p.d.desc, 2)}</span>` : ''}
-    ${projTagsOf(p).length ? `<span class="pm">${projTagsOf(p).map(t => `<span class="chip tag"${tc(t)}>#${esc(t)}</span>`).join('')}</span>` : ''}
     <span class="pfoot">${n.length ? `<span title="Note e idee">${ic('bulb', 'sm')}${n.length}</span>` : ''}${extra.map(x => `<span title="${esc(x.name)}">${esc(fieldText(x, f[x.id]))}</span>`).join('')}</span>
   </div>`;
 }

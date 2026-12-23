@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.15.0
+Stable tag: 3.15.1
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -309,3 +309,5 @@ titolo: i primi 5 per uso nell'insieme dei progetti, poi «…» per vederli tut
 descrizione mostra solo le prime righe con «Espandi» (si apre da sola quando ci scrivi). Nel Kanban delle azioni la riga
 «Nuova azione» è sostituita da un + accanto al nome di ogni colonna: l'azione nasce in quello stato e si scrive in un
 pop-up (testo, responsabili, data obiettivo; @nome e una data nel testo valgono ancora).
+
+Versione 3.15.1: nel Kanban dei progetti le schede non mostrano più i tag (si vedono aprendo il progetto).
