@@ -64,11 +64,14 @@ function nextDate(date, rep) {
 
 // ---------- tag e filtro ----------
 // Filtro della schermata a colonne: vale per tutti gli elenchi, anche quelli nascosti.
-const F = { tag: null, star: false, q: '' };
+const F = { tag: null, star: false, due: false, q: '' };
+// 3.28.0: «In scadenza» = da fare, con data passata, di oggi o di domani.
+const dueSoon = t => !t.completed && !!(t.d.due && t.d.due.date) && dayDiff(t.d.due.date) <= 1;
 const norm = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-const filtering = () => !!(F.tag || F.star || F.q.trim());
+const filtering = () => !!(F.tag || F.star || F.due || F.q.trim());
 function ownMatch(t) {
   if (F.star && !t.d.star) return false;
+  if (F.due && !dueSoon(t)) return false;
   const tags = taskTagsOf(t.d);
   if (F.tag && !tags.includes(F.tag)) return false;
   const terms = norm(F.q).split(/\s+/).filter(Boolean);
@@ -90,6 +93,19 @@ export function taskTagCounts({ all = false } = {}) {
     for (const x of taskTagsOf(t.d)) m.set(x, (m.get(x) || 0) + 1);
   }
   return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'it'));
+}
+/** Quante attività sono in scadenza (sotto-attività comprese) e quante di queste già scadute. */
+function dueCounts() {
+  let n = 0, late = 0;
+  for (const t of store.all('task')) {
+    if (!dueSoon(t) || !shown(t)) continue;
+    if (isSub(t) && !shown(store.get(t.parent_id))) continue;
+    const l = listOf(t);
+    if (!l || !store.alive(l)) continue;
+    n++;
+    if (dayDiff(t.d.due.date) < 0) late++;
+  }
+  return { n, late };
 }
 function setFilter(patch) { Object.assign(F, patch); app.render(); }
 
@@ -151,12 +167,14 @@ function sideHTML() {
   const hid = hiddenSet();
   const nStar = store.all('task').filter(t => t.d.star && !t.completed && shown(t) && listOf(t) && store.alive(listOf(t))).length;
   const tags = taskTagCounts();
+  const due = dueCounts();
   const nCl = store.all('task').filter(t => byClaude(t) && !t.completed && !isSub(t) && listOf(t) && store.alive(listOf(t))).length;
   const nOth = store.all('task').filter(t => others(t) && !t.completed && listOf(t) && store.alive(listOf(t))).length;
   return `<div class="tside">
     <button class="tcreate needs-net" data-a="add">${ic('plus')}Crea</button>
     <button class="tnav" data-a="all" aria-current="${!filtering() && view !== 'cal'}">${ic('tasks')}Tutte le attività</button>
     <button class="tnav" data-a="f-star" aria-current="${F.star}">${ic('star')}Speciali${nStar ? `<span class="cnt">${nStar}</span>` : ''}</button>
+    <button class="tnav" data-a="f-due" aria-current="${F.due}" title="Attività scadute o in scadenza oggi e domani, da tutti gli elenchi">${ic('clock')}In scadenza${due.n ? `<span class="cnt ${due.late ? 'late' : ''}" ${due.late ? `title="${due.late} già ${due.late === 1 ? 'scaduta' : 'scadute'}"` : ''}>${due.n}</span>` : ''}</button>
     ${nCl || showClaude() ? `<label class="tlrow tclaude" title="Attività create da Claude: nascoste finché non le mostri"><input type="checkbox" data-claude ${showClaude() ? 'checked' : ''} aria-label="Mostra le attività di Claude"><span class="nm">Attività di Claude</span><span class="cnt">${nCl || ''}</span></label>` : ''}
     ${nOth || onlyMine() ? `<label class="tlrow tclaude" title="Nasconde le attività assegnate solo ad altre persone"><input type="checkbox" data-mine ${onlyMine() ? 'checked' : ''} aria-label="Solo le mie attività"><span class="nm">Solo mie</span><span class="cnt">${nOth ? nOth + ' di altri' : ''}</span></label>` : ''}
     <div class="tsec">Elenchi</div>
@@ -171,9 +189,13 @@ function sideHTML() {
 async function sideAction(b) {
   switch (b.dataset.a) {
     case 'add': quickAdd(); return true;
-    case 'all': view = 'board'; try { localStorage.setItem('znk-tview', 'board'); } catch (e) { /* */ } setFilter({ tag: null, star: false, q: '' }); return true;
+    case 'all': view = 'board'; try { localStorage.setItem('znk-tview', 'board'); } catch (e) { /* */ } setFilter({ tag: null, star: false, due: false, q: '' }); return true;
     case 'cal': setView('cal'); return true;
     case 'f-star': setFilter({ star: !F.star }); return true;
+    case 'f-due':
+      // Si apre sempre nelle colonne: nel calendario le scadute dei mesi passati non si vedrebbero.
+      if (!F.due && view === 'cal') { view = 'board'; try { localStorage.setItem('znk-tview', 'board'); } catch (e) { /* */ } }
+      setFilter({ due: !F.due }); return true;
     case 'new-list': newList(); return true;
     case 'tagcolors': manageTagColors(allTagCounts()); return true;
     case 'tag': setFilter({ tag: F.tag === b.dataset.tag ? null : b.dataset.tag }); return true;
@@ -241,13 +263,17 @@ function laneData(l, nofilter = false) {
   const all = store.children(l.id, 'task').filter(t => shown(t) && (nofilter || matches(t)));
   const top = all.filter(t => !t.completed);
   const done = all.filter(t => t.completed);
-  if (SORTS[mode] && SORTS[mode].fn) top.sort((a, b) => SORTS[mode].fn(a, b) || a.sort - b.sort);
+  // Con «In scadenza» prima le più vecchie; conta anche la data delle sotto-attività.
+  if (F.due && !nofilter) {
+    const first = t => [t, ...subs(t.id)].filter(dueSoon).sort(byDue)[0] || t;
+    top.sort((a, b) => byDue(first(a), first(b)) || a.sort - b.sort);
+  } else if (SORTS[mode] && SORTS[mode].fn) top.sort((a, b) => SORTS[mode].fn(a, b) || a.sort - b.sort);
   done.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
   return { mode, top, done };
 }
 function laneHTML(l, hidden) {
   const { mode, top, done } = laneData(l);
-  const drag = !S.offline;
+  const drag = !S.offline && !F.due;
   const rowWithSubs = t => taskRow(t, { drag }) + subs(t.id).map(s => taskRow(s)).join('');
   const open = doneOpen.has(l.id);
   const col = laneColor(l);
@@ -263,7 +289,7 @@ function laneHTML(l, hidden) {
     </header>
     <div class="lane-add needs-net">${openTop ? addRow('top')
       : `<button class="linkbtn" data-a="lane-add" data-id="${l.id}" title="Aggiunge in cima">${ic('plus', 'sm')}Aggiungi un'attività</button>`}</div>
-    ${SORTS[mode].bar ? `<div class="sortbar">${ic('sliders', 'sm')}${SORTS[mode].bar}</div>` : ''}
+    ${SORTS[mode].bar && !F.due ? `<div class="sortbar">${ic('sliders', 'sm')}${SORTS[mode].bar}</div>` : ''}
     <div class="lane-body" data-lanebody="${l.id}">
       ${top.length ? top.map(rowWithSubs).join('') : `<div class="lane-empty">${filtering() ? 'Nessuna attività da fare corrisponde.' : 'Nessuna attività da fare.'}</div>`}
       <div class="lane-add end needs-net">${openEnd ? addRow('end') : `<button class="linkbtn" data-a="lane-add-end" data-id="${l.id}" title="Aggiunge in fondo">${ic('plus', 'sm')}Aggiungi attività</button>`}</div>
@@ -310,9 +336,12 @@ export function renderBoard(el) {
   if (document.activeElement !== fi && fi.value !== F.q) fi.value = F.q;
   const n = f ? lanes.reduce((s, l) => s + laneData(l).top.length, 0) : 0;
   $('.tactive', el).innerHTML = (F.star ? `<button class="chip on" data-a="f-star">${ic('star')}Speciali ${ic('close')}</button>` : '')
+    + (F.due ? `<button class="chip on" data-a="f-due" title="Scadute, di oggi e di domani">${ic('clock')}In scadenza ${ic('close')}</button>` : '')
     + (F.tag ? `<button class="chip tag on" data-a="tag" data-tag="${esc(F.tag)}"${tc(F.tag)}>#${esc(F.tag)} ${ic('close')}</button><button class="linkbtn" data-tagall="${esc(F.tag)}" title="Pagine, attività, progetti e riunioni con #${esc(F.tag)}">Vedi ovunque</button>` : '')
     + (f ? `<span class="muted">${n} da fare in ${lanes.length} ${lanes.length === 1 ? 'elenco' : 'elenchi'}</span><button class="linkbtn" data-a="all">Togli filtro</button>` : '');
-  $('.lanechips', el).innerHTML = lanes.map(l => `<button class="tab" data-a="lane-jump" data-id="${l.id}">${esc(title(l))}</button>`).join('')
+  const dc = dueCounts();
+  $('.lanechips', el).innerHTML = (dc.n || F.due ? `<button class="tab duetab ${dc.late ? 'late' : ''}" data-a="f-due" aria-pressed="${F.due}">${ic('clock', 'sm')}In scadenza${dc.n ? ` ${dc.n}` : ''}</button>` : '')
+    + lanes.map(l => `<button class="tab" data-a="lane-jump" data-id="${l.id}">${esc(title(l))}</button>`).join('')
     + `<button class="tab needs-net" data-a="new-list" aria-label="Nuovo elenco">${ic('plus', 'sm')}Elenco</button>`;
 
   el.classList.toggle('cal-on', view === 'cal');
@@ -327,7 +356,7 @@ export function renderBoard(el) {
   }
   el._calJump = false;
   if (!ls.length) board.innerHTML = `<div class="empty" style="margin:auto"><b>Nessun elenco</b>Crea il primo elenco per cominciare.<br><br><button class="btn primary needs-net" data-a="new-list">${ic('plus', 'sm')}Nuovo elenco</button></div>`;
-  else if (!lanes.length) board.innerHTML = `<div class="empty" style="margin:auto">${f ? '<b>Nessuna attività corrisponde</b>Prova un altro tag o un\'altra parola.' : '<b>Tutti gli elenchi sono nascosti</b>Spunta un elenco a sinistra per vederlo qui.'}</div>`;
+  else if (!lanes.length) board.innerHTML = `<div class="empty" style="margin:auto">${f ? (F.due && !F.tag && !F.star && !F.q.trim() ? '<b>Niente in scadenza</b>Nessuna attività scaduta, di oggi o di domani.' : '<b>Nessuna attività corrisponde</b>Prova un altro tag o un\'altra parola.') : '<b>Tutti gli elenchi sono nascosti</b>Spunta un elenco a sinistra per vederlo qui.'}</div>`;
   else board.innerHTML = lanes.map(l => laneHTML(l, hid.has(l.id))).join('') + (app.desk && !f ? `<button class="lane-new needs-net" data-a="new-list">${ic('plus')}Nuovo elenco</button>` : '');
 
   board.scrollLeft = keepX;
@@ -358,7 +387,7 @@ function laneAtView(el) {
 function markLaneChip(el) {
   if (app.desk) return;
   const cur = laneAtView(el);
-  $$('.lanechips .tab', el).forEach(b => b.setAttribute('aria-selected', String(b.dataset.id === cur)));
+  $$('.lanechips .tab[data-id]', el).forEach(b => b.setAttribute('aria-selected', String(b.dataset.id === cur)));
   const on = $('.lanechips .tab[aria-selected="true"]', el);
   if (on) { const c = $('.lanechips', el); const r = on.getBoundingClientRect(), rc = c.getBoundingClientRect(); if (r.left < rc.left || r.right > rc.right) c.scrollLeft += r.left - rc.left - 16; }
 }
@@ -367,7 +396,9 @@ function addInLane(listId, value, pos = 'top') {
   const t = value.trim();
   if (!t || !store.canWrite()) return;
   const tags = F.tag ? [F.tag] : [];
-  const id = store.create('task', listId, { title: t, notes: '', star: F.star, starredAt: F.star ? Date.now() : null, due: null, repeat: { every: 'none' }, tags }, { first: pos !== 'end', plain: plainDue(null) });
+  // Con «In scadenza» acceso la nuova attività è per oggi, altrimenti sparirebbe subito.
+  const due = F.due ? { date: isoDay(new Date()) } : null;
+  const id = store.create('task', listId, { title: t, notes: '', star: F.star, starredAt: F.star ? Date.now() : null, due, repeat: { every: 'none' }, tags }, { first: pos !== 'end', plain: plainDue(due) });
   // La nuova attività diventa quella selezionata; se il dettaglio è aperto, mostra lei.
   justAdded = id;
   if (app.desk && app.R.task) app.go({ task: id, list: listId });
@@ -798,7 +829,7 @@ export function quickAdd(state = null, listId = null) {
   const ls = lists();
   if (!ls.length) { newList(); return; }
   const cur = listId && store.get(listId) ? listId : currentList();
-  const st = state || { title: '', date: null, star: F.star, tags: F.tag ? [F.tag] : [], list: cur };
+  const st = state || { title: '', date: F.due ? isoDay(new Date()) : null, star: F.star, tags: F.tag ? [F.tag] : [], list: cur };
   const el = sheet(`<h3>Nuova attività</h3><form>
     <input class="field-in" name="t" placeholder="Cosa devi fare?" value="${esc(st.title)}" autocomplete="off" enterkeyhint="done">
     <div class="chips" style="margin-top:10px;align-items:center;gap:8px">
@@ -828,7 +859,7 @@ export function quickAdd(state = null, listId = null) {
     const id = store.create('task', st.list, { title: t, notes: '', star: st.star, starredAt: st.star ? Date.now() : null, due, repeat: { every: 'none' }, tags: st.tags || [] }, { first: true, plain: plainDue(due) });
     laneFocus = st.list;
     toast(`Aggiunta a «${title(store.get(st.list))}»`, 'Apri', () => app.go({ view: 'tasks', list: st.list, task: id }));
-    quickAdd({ title: '', date: null, star: st.star, tags: st.tags, list: st.list });
+    quickAdd({ title: '', date: F.due ? isoDay(new Date()) : null, star: st.star, tags: st.tags, list: st.list });
   });
   if (!('ontouchstart' in window) || state) setTimeout(() => f.t.focus(), 50);
 }
