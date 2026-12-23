@@ -23,13 +23,58 @@ export function personMap() {
   return out;
 }
 
-/** Azienda per nome: la trova o la crea. */
-export function ensureCompany(name) {
+/**
+ * Tipo di rapporto con l'azienda (3.17.0). '' = vecchie aziende del CRM, valgono come clienti.
+ * Le aziende create da Riunioni, Attività e Progetti nascono «Altro (rubrica)»: non sono prospect né clienti.
+ */
+export const RELS = [['cli', 'Cliente'], ['pro', 'Prospect'], ['for', 'Fornitore'], ['par', 'Partner'], ['alt', 'Rubrica (altro)']];
+export const relOf = c => (c && c.d && c.d.rel) || 'cli';
+export const relLabel = k => (RELS.find(r => r[0] === k) || RELS[0])[1];
+
+/** Azienda per nome: la trova o la crea (rel = tipo per una nuova; fuori dal CRM 'alt'). */
+export function ensureCompany(name, rel = 'alt') {
   name = String(name || '').trim();
   if (!name) return null;
   const c = findCompany(name);
   if (c) return c.id;
-  return store.create('company', null, { name, tags: [] }, { sort: 0 });
+  return store.create('company', null, { name, tags: [], rel }, { sort: 0 });
+}
+
+/** Tutti i nomi di persona conosciuti: rubrica, persone delle riunioni, responsabili di azioni e attività. */
+export const ME = 'Io';
+export function knownNames() {
+  const del = new Set((store.settings().contactsDel || []));
+  const s = new Set(contacts().map(c => c.d.name).filter(Boolean));
+  const add = n => { if (n && !del.has(n)) s.add(n); };
+  for (const m of store.all('meeting')) {
+    (m.d.people || []).forEach(p => add(p.n));
+    for (const x of [...(m.d.dec || []), ...(m.d.act || [])]) (x.resp || []).forEach(add);
+  }
+  for (const k of ['pact', 'task']) for (const it of store.all(k)) ((it.d && it.d.resp) || []).forEach(add);
+  s.delete(ME);
+  return [...s].sort((a, b) => a.localeCompare(b, 'it'));
+}
+export const contactOf = name => findContact(name);
+export const mailOfName = n => { const c = n && n !== ME ? findContact(n) : null; return c ? c.d.email || '' : ''; };
+export const coOfName = n => { const c = n && n !== ME ? findContact(n) : null; return c ? firstCo(c) : ''; };
+
+/**
+ * 3.17.0, una volta: le aziende nate dalle Riunioni (solo nome, nessun dato CRM, nessuna visita né opportunità)
+ * diventano «Rubrica (altro)» invece di sembrare clienti.
+ */
+export async function migrateRel() {
+  const st = store.get('settings');
+  if (!st || !st.d || st.d.coRel || !store.canWrite()) return 0;
+  const used = new Set([...store.all('appt'), ...store.all('opp')].map(x => x.d && x.d.co).filter(Boolean));
+  const DATA = ['code', 'piva', 'sector', 'cat', 'phone', 'email', 'web', 'addr', 'cap', 'city', 'prov', 'freq', 'notes'];
+  let n = 0;
+  for (const c of companies()) {
+    if (c.d.rel || used.has(c.id) || DATA.some(f => String(c.d[f] ?? '').trim()) || (c.d.tags || []).length) continue;
+    store.update(c.id, d => { d.rel = 'alt'; });
+    n++;
+  }
+  await store.update('settings', d => { d.coRel = true; });
+  return n;
 }
 
 export function newContact(d) {

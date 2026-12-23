@@ -15,6 +15,7 @@ import { tc } from './tagcolor.js';
 import { drawFor, openRef } from './notes.js';
 import { plainDue, toggle as toggleTask } from './tasks.js';
 import * as people from './people.js';
+import { companyInput, personDialog } from './pick.js';
 
 // ---------- dati ----------
 export const ME = 'Io';
@@ -62,6 +63,8 @@ export function renamePerson(old, n) {
       [...(dd.dec || []), ...(dd.act || [])].forEach(x => { x.resp = (x.resp || []).map(r => r === old ? n : r); });
     });
   }
+  // 3.17.0: anche le attività e le azioni dei progetti assegnate a quella persona.
+  for (const k of ['task', 'pact']) for (const t of store.all(k)) if ((t.d && t.d.resp || []).includes(old)) store.update(t.id, d => { d.resp = d.resp.map(r => r === old ? n : r); });
 }
 function delPerson(n) {
   if (!store.canWrite()) return;
@@ -627,6 +630,10 @@ function editX(kind, xid, fn) {
 }
 function onClick(e, fromSheet = false) {
   if (!M) return;
+  // 3.17.0: «Data obiettivo» apre sempre il calendario (su PC il clic sul campo nascosto non lo apriva).
+  const dl = e.target.closest('label.mchip');
+  const di = dl && dl.querySelector('input[type=date][data-due]');
+  if (di && !di.disabled) { try { di.showPicker(); } catch (err) { di.focus(); } return; }
   const b = e.target.closest('[data-a]');
   if (!b || (!fromSheet && b.closest('#mEd'))) return;
   const id = M.id, a = b.dataset.a, x = xOf(b), el = M.el;
@@ -802,14 +809,14 @@ function openPerson(o = {}) {
     <label class="flab" for="pfN">Nome e cognome *</label><input class="field-in" id="pfN" value="${esc(name)}" placeholder="es. Marta Bianchi" required>
     <label class="flab" for="pfE">Email</label><input class="field-in" id="pfE" type="email" inputmode="email" value="${esc(isNew ? '' : mailOf(name))}" placeholder="facoltativa, serve per il report">
     <div class="muted mfhint">Senza email la persona non riceve il report.</div>
-    <label class="flab" for="pfA">Azienda</label><input class="field-in" id="pfA" list="pfAz" value="${esc(isNew ? '' : azOf(name))}" placeholder="facoltativa">
-    <datalist id="pfAz">${companies().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+    <label class="flab" for="pfA">Azienda</label><input class="field-in" id="pfA" value="${esc(isNew ? '' : azOf(name))}" placeholder="facoltativa: scrivi le prime lettere">
     ${p ? `<label class="check-line mfchk"><input type="checkbox" id="pfAbs" ${p.absent ? 'checked' : ''}> Assente a questa riunione</label>` : ''}
     <p class="muted mfhint">${isNew ? 'Resta salvata (cifrata) in rubrica: la prossima volta basta scrivere le prime lettere del nome, dell’azienda o dell’email.' : `In rubrica · compare in ${cnt} ${cnt === 1 ? 'riunione' : 'riunioni'}. Le modifiche valgono per tutte.`}</p>
     <div class="row-end mfrow">${p ? `<button type="button" class="btn ghost small mdanger" data-rm>${ic('trash', 'sm')}Togli dalla riunione</button>` : ''}${fromBook && !isNew ? `<button type="button" class="btn ghost small mdanger" data-del>${ic('trash', 'sm')}Elimina dalla rubrica</button>` : ''}<span class="grow"></span>
       <button type="button" class="btn ghost" data-close>Annulla</button><button type="submit" class="btn primary needs-net">${isNew ? (fromBook || !M ? 'Salva in rubrica' : 'Aggiungi alla riunione') : 'Salva'}</button></div>
   </form>`, { label: isNew ? 'Nuova persona' : 'Persona', onClose: () => { if (fromBook) setTimeout(openBook, 0); } });
   const N = $('#pfN', el), E = $('#pfE', el), A = $('#pfA', el);
+  companyInput(A);
   setTimeout(() => (name ? E : N).focus(), 60);
   const back = () => { if (fromBook) return; closeOverlay(); };
   $('form', el).addEventListener('submit', ev => {
@@ -881,6 +888,14 @@ function addResp(t) {
   const f = findPerson(v, m);
   const n = v.toLowerCase() === 'io' ? ME : (f && norm(f) === norm(v) ? f : v);
   t.value = '';
+  // 3.17.0: un nome che non è in rubrica apre il pop-up (email, azienda), come per i partecipanti.
+  if (n !== ME && !rubrica().includes(n) && !(m.d.people || []).some(p => p.n === n)) {
+    personDialog({ name: n }).then(nn => { if (nn && M) addRespName(x, nn, store.get(M.id)); else refocusResp(x.xid); });
+    return;
+  }
+  addRespName(x, n, m);
+}
+function addRespName(x, n, m) {
   let made = false;
   editX(x.kind, x.xid, (it, d, mm) => {
     it.resp = it.resp || [];

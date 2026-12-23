@@ -120,7 +120,7 @@ export function editAppt(id, d0) {
   if (ro()) return;
   const read = () => {
     const co = people.findCompany(C.value);
-    return { ...d, co: co ? co.id : (C.value.trim() ? people.ensureCompany(C.value.trim()) : ''), ct: $('#apCt', s).value, type: $('#apTy', s).value, date: $('#apD', s).value || todayIso(), time: $('#apH', s).value, dur: +$('#apDur', s).value || 60, opp: $('#apOp', s).value, title: $('#apT', s).value.trim(), addr: $('#apA', s).value.trim(), outcome: $('#apO', s).value, next: $('#apN', s).value.trim(), nextDate: $('#apND', s).value };
+    return { ...d, co: co ? co.id : (C.value.trim() ? people.ensureCompany(C.value.trim(), 'pro') : ''), ct: $('#apCt', s).value, type: $('#apTy', s).value, date: $('#apD', s).value || todayIso(), time: $('#apH', s).value, dur: +$('#apDur', s).value || 60, opp: $('#apOp', s).value, title: $('#apT', s).value.trim(), addr: $('#apA', s).value.trim(), outcome: $('#apO', s).value, next: $('#apN', s).value.trim(), nextDate: $('#apND', s).value };
   };
   const save = nd => {
     if (!nd.co && !nd.title) { toast('Indica almeno l\'azienda o l\'oggetto.'); return false; }
@@ -369,7 +369,7 @@ function bindCommon(el) {
     const t = e.target;
     if (t.dataset.year !== undefined) { OPV.year = +t.value; el._sig = null; return renderOpps(el); }
     const id = app.R.cid; if (!id || ro()) return;
-    if (t.dataset.of === 'coName') { const co = people.findCompany(t.value) || (t.value.trim() ? { id: people.ensureCompany(t.value.trim()) } : null); oppSave(id, d => { d.co = co ? co.id : ''; d.ct = ''; }, true); }
+    if (t.dataset.of === 'coName') { const co = people.findCompany(t.value) || (t.value.trim() ? { id: people.ensureCompany(t.value.trim(), 'pro') } : null); oppSave(id, d => { d.co = co ? co.id : ''; d.ct = ''; }, true); }
     if (t.dataset.of === 'ct') oppSave(id, d => { d.ct = t.value; });
     if (t.dataset.of === 'due' || t.dataset.of === 'dc') { const f = t.dataset.of; oppSave(id, d => { d[f] = t.value; }, true); }
     if (t.dataset.li !== undefined || t.dataset.of) { for (const k in timers) { /* i ritardi salvano da soli */ } }

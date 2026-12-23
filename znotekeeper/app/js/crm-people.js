@@ -8,6 +8,7 @@ import { personMeetings, renamePerson, colorOf, ini, meetLabel } from './meet.js
 import { ro, go, fieldHTML, bindFields, needsDraw, sigOf, keepFocus, hay, norm, mapsUrl, telUrl, webUrl, addrOf, tagsInput, parseTags, coSections, ctSections, coBadges } from './crm-core.js';
 
 const CO_FIELDS = [
+  ['rel', 'Tipo', 'select', people.RELS],
   ['code', 'Codice cliente'], ['piva', 'P. IVA / C.F.'], ['sector', 'Settore', 'text', 'cSectors'],
   ['cat', 'Categoria', 'select', [['', '—'], ['A', 'A'], ['B', 'B'], ['C', 'C'], ['P', 'Potenziale']]],
   ['phone', 'Telefono', 'tel'], ['email', 'Email', 'email'], ['web', 'Sito web'],
@@ -15,7 +16,7 @@ const CO_FIELDS = [
   ['freq', 'Visita ogni (giorni)', 'number'],
 ];
 const CT_FIELDS = [['email', 'Email', 'email'], ['phone', 'Telefono', 'tel'], ['mobile', 'Cellulare', 'tel']];
-const Q = { co: '', ct: '', cat: '' };
+const Q = { co: '', ct: '', cat: '', rel: '' };
 
 const coHay = c => hay(c.d.name, c.d.code, c.d.piva, c.d.city, c.d.prov, c.d.sector, c.d.email, c.d.phone, (c.d.tags || []).map(t => '#' + t), people.peopleOf(c.id).map(p => p.ct.d.name));
 const ctHay = c => hay(c.d.name, c.d.email, c.d.phone, c.d.mobile, (c.d.tags || []).map(t => '#' + t), people.linksOf(c).map(l => [people.coName(l.co), l.role]));
@@ -29,15 +30,16 @@ function listShell(el, kind) {
   el.innerHTML = `<div class="ctop">
       <label class="tfind">${ic('search', 'sm')}<input type="search" data-q placeholder="${co ? 'Cerca azienda, città, P. IVA, #tag' : 'Cerca nome, email, azienda, #tag'}" autocomplete="off"></label>
       <button class="ib needs-net" data-a="new" aria-label="${co ? 'Nuova azienda' : 'Nuovo contatto'}" title="${co ? 'Nuova azienda' : 'Nuovo contatto'}">${ic('plus')}</button></div>
-    ${co ? '<div class="cchips" data-cats></div>' : ''}
+    ${co ? '<div class="cchips" data-rels></div><div class="cchips" data-cats></div>' : ''}
     <div class="ccount muted"></div><div class="scroll clistb"></div>`;
   const inp = $('[data-q]', el);
   inp.value = Q[kind];
   inp.addEventListener('input', () => { Q[kind] = inp.value; draw(el); });
   el.addEventListener('click', e => {
-    const b = e.target.closest('[data-a],[data-open],[data-cat]');
+    const b = e.target.closest('[data-a],[data-open],[data-cat],[data-rel]');
     if (!b) return;
     if (b.dataset.open) return go({ cid: b.dataset.open });
+    if (b.dataset.rel !== undefined) { Q.rel = Q.rel === b.dataset.rel ? '' : b.dataset.rel; return draw(el); }
     if (b.dataset.cat !== undefined) { Q.cat = Q.cat === b.dataset.cat ? '' : b.dataset.cat; return draw(el); }
     if (b.dataset.a === 'new') newRecord(kind);
   });
@@ -47,10 +49,13 @@ function draw(el) { if (el._kind === 'co') renderCoList(el, true); else renderCt
 export function renderCoList(el, force) {
   listShell(el, 'co');
   const all = people.companies();
-  const vis = all.filter(c => (!Q.cat || (c.d.cat || '') === Q.cat) && (!Q.co || match(coHay(c), Q.co)));
+  const vis = all.filter(c => (!Q.rel || people.relOf(c) === Q.rel) && (!Q.cat || (c.d.cat || '') === Q.cat) && (!Q.co || match(coHay(c), Q.co)));
   const cats = [...new Set(all.map(c => c.d.cat).filter(Boolean))].sort();
+  const relN = Object.fromEntries(people.RELS.map(([k]) => [k, all.filter(c => people.relOf(c) === k).length]));
   const sig = JSON.stringify([vis.map(c => c.id + c.updated_at), cats, Q, app.R.cid, store.all('contact').length, coBadges.map(b => b.sig && b.sig())]);
   if (!force && el._ls === sig) return; el._ls = sig;
+  // Tipo di azienda: clienti, prospect, fornitori, partner e «Rubrica» (quelle nate da Riunioni, Attività e Progetti).
+  $('[data-rels]', el).innerHTML = people.RELS.filter(([k]) => relN[k] || Q.rel === k).length > 1 || Q.rel ? people.RELS.filter(([k]) => relN[k] || Q.rel === k).map(([k, l]) => `<button class="chip ${Q.rel === k ? 'on' : ''}" data-rel="${k}">${esc(k === 'alt' ? 'Rubrica' : l)} <span class="muted">${relN[k]}</span></button>`).join('') : '';
   $('[data-cats]', el).innerHTML = cats.length > 1 ? cats.map(k => `<button class="chip ${Q.cat === k ? 'on' : ''}" data-cat="${esc(k)}">${k === 'P' ? 'Potenziali' : 'Cat. ' + esc(k)}</button>`).join('') : '';
   $('.ccount', el).textContent = all.length ? (vis.length === all.length ? `${all.length} aziende` : `${vis.length} di ${all.length} aziende`) : '';
   const b = $('.clistb', el);
@@ -61,7 +66,7 @@ export function renderCoList(el, force) {
         const badges = coBadges.map(f => f.html(c)).join('');
         return `<button class="crow ${app.R.cid === c.id ? 'on' : ''}" data-open="${c.id}"><span class="cav sq" style="background:${colorOf(c.d.name || '?')}">${esc(ini(c.d.name || '?'))}</span>
           <span class="cmid"><b>${esc(c.d.name || 'Senza nome')}</b><small>${esc([c.d.city && c.d.city + (c.d.prov ? ` (${c.d.prov})` : ''), c.d.sector, n ? `${n} ${n === 1 ? 'persona' : 'persone'}` : ''].filter(Boolean).join(' · ') || '—')}</small></span>
-          ${c.d.cat ? `<span class="ccat">${esc(c.d.cat)}</span>` : ''}${badges}</button>`;
+          ${people.relOf(c) !== 'cli' ? `<span class="ccat crel" title="${esc(people.relLabel(people.relOf(c)))}">${esc(people.relOf(c) === 'alt' ? 'Rubrica' : people.relLabel(people.relOf(c)))}</span>` : ''}${c.d.cat ? `<span class="ccat">${esc(c.d.cat)}</span>` : ''}${badges}</button>`;
       }).join('');
 }
 
@@ -98,11 +103,11 @@ async function newRecord(kind) {
   const ok = () => {
     const name = N.value.trim(); if (!name) { N.focus(); return; }
     let id;
-    if (co) id = people.ensureCompany(name);
+    if (co) id = people.ensureCompany(name, Q.rel || 'cli');
     else {
       const ex = people.findContact(name);
       const az = $('#cnA', s).value.trim(), role = $('#cnR', s).value.trim();
-      const cid = az ? people.ensureCompany(az) : null;
+      const cid = az ? people.ensureCompany(az, 'cli') : null;
       if (ex) { id = ex.id; if (cid && !people.linksOf(ex).some(l => l.co === cid)) store.update(id, d => { d.links = [...(d.links || []), { co: cid, role }]; }); }
       else id = people.newContact({ name, links: cid ? [{ co: cid, role }] : [] });
     }
@@ -160,7 +165,9 @@ export function renderContact(el, id) {
   el._id = id;
   const links = people.linksOf(c);
   const meets = personMeetings(c.d.name);
-  const sig = sigOf(c) + JSON.stringify(links.map(l => [l.co, people.coName(l.co)])) + meets.map(m => m.id + m.updated_at).join() + extraSig(ctSections, c) + ro();
+  // 3.17.0: attività e azioni dei progetti assegnate a questa persona.
+  const asg = [...store.all('task'), ...store.all('pact')].filter(t => t.d && (t.d.resp || []).includes(c.d.name) && !(t.kind === 'task' ? t.completed : t.d.st === 'done'));
+  const sig = sigOf(c) + JSON.stringify(links.map(l => [l.co, people.coName(l.co)])) + meets.map(m => m.id + m.updated_at).join() + asg.map(t => t.id + t.updated_at).join() + extraSig(ctSections, c) + ro();
   if (!needsDraw(el, sig)) return;
   const d = c.d;
   keepFocus(el, () => {
@@ -181,6 +188,8 @@ export function renderContact(el, id) {
         ${fieldHTML(d, ['notes', 'Note', 'textarea'])}</div></section>
       <section class="csec"><h4>Riunioni <span class="muted">${meets.length || ''}</span></h4>
         ${meets.length ? `<div class="clinks">${meets.slice(0, 30).map(m => `<button class="crow" data-meet="${m.id}">${ic('meet', 'sm')}<span class="cmid"><b>${esc(meetLabel(m))}</b></span></button>`).join('')}</div>` : '<p class="muted">Nessuna riunione con questa persona.</p>'}</section>
+      <section class="csec"><h4>Attività assegnate <span class="muted">${asg.length || ''}</span></h4>
+        ${asg.length ? `<div class="clinks">${asg.slice(0, 30).map(t => `<button class="crow" ${t.kind === 'task' ? `data-task="${t.id}"` : `data-pact="${t.parent_id}"`}>${ic(t.kind === 'task' ? 'tasks' : 'proj', 'sm')}<span class="cmid"><b>${esc(t.kind === 'task' ? t.d.title || 'Senza titolo' : t.d.t || 'Azione')}</b>${t.kind === 'pact' && store.get(t.parent_id) ? `<small>${esc(store.get(t.parent_id).d.title || 'Progetto')}</small>` : ''}</span></button>`).join('')}</div>` : '<p class="muted">Nessuna attività da fare assegnata a questa persona.</p>'}</section>
     </div></div>`;
   });
   ctSections.forEach(s => s.render($(`[data-sec="${s.id}"]`, el), c));
@@ -215,6 +224,8 @@ function bindDetail(el) {
     if (b.dataset.openCt) return go({ cv: 'contatti', cid: b.dataset.openCt });
     if (b.dataset.openCo) return go({ cv: 'aziende', cid: b.dataset.openCo });
     if (b.dataset.meet) return app.go({ view: 'meetings', meet: b.dataset.meet });
+    if (b.dataset.task) { const t = store.get(b.dataset.task); return app.go({ view: 'tasks', list: t && t.parent_id, task: b.dataset.task }); }
+    if (b.dataset.pact) return app.go({ view: 'projects', proj: b.dataset.pact });
     if (ro() && b.classList.contains('needs-net')) return;
     if (b.dataset.unlink) { store.update(b.dataset.unlink, d => { d.links = (d.links || []).filter(l => l.co !== it.id); }); return; }
     if (b.dataset.unco) { store.update(it.id, d => { d.links = (d.links || []).filter(l => l.co !== b.dataset.unco); }); return; }
@@ -248,7 +259,7 @@ function linkSheet(it, want) {
       if (ex) store.update(ex.id, d => { d.links = [...(d.links || []).filter(l => l.co !== it.id), { co: it.id, role }]; });
       else people.newContact({ name: v, links: [{ co: it.id, role }] });
     } else {
-      const co = people.ensureCompany(v);
+      const co = people.ensureCompany(v, 'cli');
       store.update(it.id, d => { d.links = [...(d.links || []).filter(l => l.co !== co), { co, role }]; });
     }
     closeOverlay();

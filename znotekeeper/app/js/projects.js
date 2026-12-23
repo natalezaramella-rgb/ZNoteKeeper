@@ -13,8 +13,9 @@ import { drawFor, openRef } from './notes.js';
 import { attsHTML, attClick, bindDropZone } from './attach.js';
 import { tc, pickTagColor, manageTagColors, PALETTE, colorCss } from './tagcolor.js';
 import { allTagCounts, projTagsOf } from './tags.js';
-import { AST, actState, setActState, projMeetings, meetLabel, rubrica, colorOf, ini, parseActionText, ME } from './meet.js';
+import { AST, actState, setActState, projMeetings, meetLabel, colorOf, ini, parseActionText, ME } from './meet.js';
 import { toggle as toggleTask } from './tasks.js';
+import { personInput, respChips } from './pick.js';
 
 // ---------- dati ----------
 const TYPES = { testo: 'Testo', numero: 'Numero', data: 'Data', link: 'Link', scelta: 'Scelta', gruppo: 'Gruppo (solo titolo)' };
@@ -1456,15 +1457,21 @@ function editAct(key, pid, newSt) {
   const a = x.a;
   const el = sheet(`<h3>${x.isNew ? 'Nuova azione' : 'Azione del progetto'}</h3>
     <label class="flab" for="paT">Azione</label><textarea class="field-in" id="paT" rows="2">${esc(a.t || '')}</textarea>
-    <label class="flab" for="paR">Responsabili (separati da virgola)</label><input class="field-in" id="paR" list="paRub" value="${esc((a.resp || []).join(', '))}" autocomplete="off">
-    <datalist id="paRub">${[ME, ...rubrica()].map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <label class="flab" for="paR">Responsabili</label><div class="field-in pkresp"><span id="paRC"></span><input id="paR" placeholder="Scrivi nome, azienda o email" autocomplete="off" enterkeyhint="done"></div>
     <label class="flab" for="paD">Data obiettivo</label><input class="field-in" type="date" id="paD" value="${esc(a.due || '')}">
     <label class="flab" for="paS">Stato</label><select class="field-in" id="paS">${AST.map(([k, l]) => `<option value="${k}" ${k === x.st ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <div class="row-end">${x.isNew ? '' : `<button class="btn ghost small mdanger" data-del>${ic('trash', 'sm')}Elimina</button>`}<span class="grow"></span><button class="btn ghost" data-close>Annulla</button><button class="btn primary needs-net" data-ok>${x.isNew ? 'Aggiungi' : 'Salva'}</button></div>`, { label: x.isNew ? 'Nuova azione' : 'Azione del progetto' });
+  // 3.17.0: responsabili scelti dalla rubrica unica; un nome nuovo apre il pop-up con email e azienda.
+  let R = [...(a.resp || [])];
+  const drawR = () => { $('#paRC', el).innerHTML = respChips(R); };
+  drawR();
+  personInput($('#paR', el), { onPick: n => { if (!R.includes(n)) R.push(n); drawR(); $('#paR', el).focus(); }, exclude: () => new Set(R) });
+  $('#paRC', el).addEventListener('click', e => { const b = e.target.closest('[data-rmresp]'); if (b) { R.splice(+b.dataset.rmresp, 1); drawR(); } });
+  $('#paR', el).addEventListener('keydown', e => { if (e.key === 'Backspace' && !e.target.value && R.length) { R.pop(); drawR(); } });
   const save = () => {
     let t = $('#paT', el).value.trim();
     if (!t) { toast('Scrivi l\'azione.'); return; }
-    let resp = [...new Set($('#paR', el).value.split(',').map(v => v.trim()).filter(Boolean).map(v => v.toLowerCase() === 'io' ? ME : v))];
+    let resp = [...R];
     let due = $('#paD', el).value || '';
     const st = $('#paS', el).value;
     if (x.isNew) {

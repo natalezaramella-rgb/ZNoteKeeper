@@ -342,3 +342,16 @@ button.pxfrom:hover{text-decoration:underline}
 .pane-pdetail.pfull .pform{max-width:none}
 .pane-pdetail.pfull .pxboard{grid-template-columns:repeat(4,minmax(220px,1fr))}
 .pane-pdetail.pfull .pxlane{min-height:220px}
+
+/* 3.17.0: scelta persone/aziende condivisa (pick.js) */
+.pklayer{position:fixed;inset:0;z-index:45}
+.pksug{z-index:70}
+.pksug .mav.sq{border-radius:7px}
+.pkresp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pkresp>span{display:contents}
+.pkresp input{flex:1;min-width:140px;border:0;background:transparent;color:inherit;font:inherit;outline:none;padding:4px 0}
+.field-in.pkresp{padding:6px 8px;min-height:44px;height:auto}
+.chip.resp{gap:5px}
+.chip.resp .mav.sm{width:16px;height:16px;font-size:7.5px}
+.crel{background:var(--surface-2);color:var(--muted);font-weight:600}
+.pkresp .mchip .rx{display:inline}

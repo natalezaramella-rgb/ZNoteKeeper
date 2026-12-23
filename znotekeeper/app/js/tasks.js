@@ -13,6 +13,7 @@ import { uuid } from './crypto.js';
 import { attsHTML, attClick, bindDropZone } from './attach.js';
 import { tc, pickTagColor, manageTagColors } from './tagcolor.js';
 import { allTagCounts } from './tags.js';
+import { personInput, respChips, colorOf as pColor, ini as pIni } from './pick.js';
 
 const title = it => (it && it.d && it.d.title) || 'Senza titolo';
 const REPEAT = { none: 'Non si ripete', day: 'Ogni giorno', week: 'Ogni settimana', month: 'Ogni mese', year: 'Ogni anno' };
@@ -69,7 +70,7 @@ function ownMatch(t) {
   if (F.tag && !tags.includes(F.tag)) return false;
   const terms = norm(F.q).split(/\s+/).filter(Boolean);
   if (terms.length) {
-    const hay = norm((t.d.title || '') + ' ' + mdText(t.d.notes || '') + ' ' + tags.map(x => '#' + x).join(' '));
+    const hay = norm((t.d.title || '') + ' ' + mdText(t.d.notes || '') + ' ' + tags.map(x => '#' + x).join(' ') + ' ' + (t.d.resp || []).join(' '));
     if (!terms.every(x => hay.includes(x))) return false;
   }
   return true;
@@ -100,6 +101,7 @@ function taskRow(t, opts = {}) {
     d.repeat && d.repeat.every && d.repeat.every !== 'none' ? `<span class="chip">${ic('repeat')}${esc(REPEAT[d.repeat.every])}</span>` : '',
     byClaude(t) && !sub ? `<span class="chip claude" title="Creata da Claude">${ic('sparkle')}Claude</span>` : '',
     !sub && kids.length ? `<span class="chip">${ic('sub')}${doneKids}/${kids.length}</span>` : '',
+    ...(d.resp || []).slice(0, 3).map(n => `<span class="chip resp" title="Assegnata a ${esc(n)}"><span class="mav sm" style="background:${pColor(n)}">${esc(pIni(n))}</span>${esc(n === 'Io' ? 'Io' : String(n).split(' ')[0])}</span>`),
     d.proj && store.get(d.proj) && store.alive(store.get(d.proj)) ? `<button class="chip" data-a="projopen" data-pid="${esc(d.proj)}" title="Apri il progetto">${ic('proj')}${esc(store.get(d.proj).d.title || 'Progetto')}</button>` : '',
     d.page ? `<span class="chip">${ic('page')}pagina</span>` : '',
     d.mail ? `<span class="chip mail">${ic('mail')}da email</span>` : '',
@@ -855,6 +857,8 @@ export function renderDetail(el, id) {
         <button class="ib needs-net" data-a="clear-date" id="dClear" aria-label="Togli data">${ic('close', 'sm')}</button></div></div>
       <div class="frow">${ic('repeat')}<select id="dRepeat" aria-label="Ripeti" class="needs-net">${Object.entries(REPEAT).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
         <label id="dEveryWrap" class="muted" style="font-size:13px">ogni <input type="number" min="1" max="99" id="dEvery" class="time" style="width:70px"></label></div>
+      <div class="frow" id="dRespRow" style="align-items:flex-start">${ic('users')}<div class="grow tagedit pkresp"><span id="dRespChips"></span>
+        <input type="text" id="dRespIn" class="needs-net" placeholder="Assegna a… (nome, azienda o email)" aria-label="Assegna a una persona" autocomplete="off" enterkeyhint="done" ${ro ? 'readonly' : ''}></div></div>
       <div class="frow" style="align-items:flex-start">${ic('tag')}<div class="grow tagedit"><span id="dTagChips"></span>
         <input type="text" id="dTagIn" class="needs-net" data-tagfield data-tagopts="dTagList" placeholder="Aggiungi tag" aria-label="Aggiungi tag" autocomplete="off" enterkeyhint="done" ${ro ? 'readonly' : ''}><datalist id="dTagList"></datalist></div></div>
       <div class="frow" id="dSubsRow" style="align-items:flex-start">${ic('sub')}<div class="grow"><div class="subs" id="dSubs"></div>
@@ -884,6 +888,14 @@ export function renderDetail(el, id) {
   $('#dProj', el).addEventListener('change', e => { if (store.canWrite()) store.update(id, d => { d.proj = e.target.value || null; }); });
   $('#dRepeat', el).addEventListener('change', e => { if (store.canWrite()) store.update(id, d => { d.repeat = { every: e.target.value, n: d.repeat && d.repeat.n || 1 }; if (e.target.value !== 'none' && !(d.due && d.due.date)) toast('Aggiungi una data: la ripetizione parte da lì.'); }); });
   $('#dEvery', el).addEventListener('change', e => { if (store.canWrite()) store.update(id, d => { d.repeat = { ...(d.repeat || { every: 'day' }), n: Math.max(1, Math.min(99, +e.target.value || 1)) }; }); });
+  // 3.17.0: assegnazione a persone della rubrica unica (come nelle Riunioni): un nome nuovo apre il pop-up email e azienda.
+  const respIn = $('#dRespIn', el);
+  personInput(respIn, {
+    onPick: n => { if (store.canWrite()) store.update(id, d => { d.resp = [...new Set([...(d.resp || []), n])]; }); setTimeout(() => respIn.focus(), 30); },
+    exclude: () => new Set((store.get(id).d.resp || [])),
+  });
+  respIn.addEventListener('keydown', e => { if (e.key === 'Backspace' && !respIn.value && store.canWrite()) { const r = store.get(id).d.resp || []; if (r.length) store.update(id, d => { d.resp = r.slice(0, -1); }); } });
+  $('#dRespChips', el).addEventListener('click', e => { const b = e.target.closest('[data-rmresp]'); if (b && store.canWrite()) { e.stopPropagation(); const i = +b.dataset.rmresp; store.update(id, d => { d.resp = (d.resp || []).filter((_, j) => j !== i); }); } });
   const tagIn = $('#dTagIn', el);
   const addTag = () => {
     const v = tagIn.value.split(',').map(normTag).filter(Boolean);
@@ -941,6 +953,8 @@ function updateDetail(t) {
   $('#dMail', el).innerHTML = d.mail ? mailCard(d.mail) : '';
   const ah = attsHTML(t);
   if ($('#dAtts', el)._h !== ah) { $('#dAtts', el).innerHTML = ah; $('#dAtts', el)._h = ah; }
+  const rh = respChips(d.resp || [], { ro: S.offline });
+  if ($('#dRespChips', el)._h !== rh) { $('#dRespChips', el).innerHTML = rh; $('#dRespChips', el)._h = rh; }
   // Tag: quelli aggiunti qui si tolgono con la ×; gli #hashtag vengono dal testo.
   const own = d.tags || [];
   const fromText = taskTagsOf({ title: d.title, notes: d.notes }).filter(x => !own.includes(x));
