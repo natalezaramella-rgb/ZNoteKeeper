@@ -13,7 +13,7 @@ import { drawFor, openRef } from './notes.js';
 import { attsHTML, attClick, bindDropZone } from './attach.js';
 import { tc, pickTagColor, manageTagColors, PALETTE, colorCss } from './tagcolor.js';
 import { allTagCounts, projTagsOf } from './tags.js';
-import { AST, actState, setActState, projMeetings, meetLabel, colorOf, ini, parseActionText, ME, editMeetAct, shortTitle } from './meet.js';
+import { AST, actState, setActState, projMeetings, projItemsOf, meetLabel, colorOf, ini, parseActionText, ME, editMeetAct, shortTitle } from './meet.js';
 import { toggle as toggleTask, plainDue } from './tasks.js';
 import { personInput, respChips } from './pick.js';
 
@@ -40,6 +40,7 @@ const stCss = colorCss;
 
 const title = p => (p && p.d && p.d.title) || 'Senza titolo';
 const projects = () => store.all('project').sort(store.bySort);
+export const allProjects = projects;
 const notesOf = id => store.children(id, 'pnote');
 const norm = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const ro = () => !store.canWrite();
@@ -49,7 +50,7 @@ const pacts = id => store.children(id, 'pact');
 /** Tutte le azioni del progetto: { key, m (riunione) | n (azione del progetto), a (dati), st }. */
 export function projActs(id) {
   const all = [
-    ...projMeetings(id).flatMap(m => (m.d.act || []).map(a => ({ key: m.id + ':' + a.id, m, a, st: actState(a) }))),
+    ...projMeetings(id).flatMap(m => projItemsOf(m, 'act', id).map(a => ({ key: m.id + ':' + a.id, m, a, st: actState(a) }))),
     ...pacts(id).map(n => ({ key: n.id, n, a: n.d, st: AST.some(([k]) => k === n.d.st) ? n.d.st : 'todo' })),
   ];
   // Ordine scelto trascinando (priorità): d.aord del progetto; le azioni non ancora ordinate vanno in fondo.
@@ -83,7 +84,7 @@ function saveFields(list) {
   return true;
 }
 const choiceFields = () => fields().filter(f => f.type === 'scelta');
-function laneField() {
+export function laneField() {
   const ch = choiceFields();
   return ch.find(f => f.id === store.settings().projLaneBy) || ch[0] || null;
 }
@@ -94,7 +95,7 @@ function optColor(f, v) {
   return i < 0 ? 'var(--muted)' : OPT_COLORS[i % OPT_COLORS.length];
 }
 // Stati nascosti: per ogni campo scelta, le scelte i cui progetti non compaiono in elenco e Kanban (impostazione cifrata, vale su tutti i dispositivi).
-const hiddenOf = fid => { const h = (store.settings().projHide || {})[fid]; return Array.isArray(h) ? h : []; };
+export const hiddenOf = fid => { const h = (store.settings().projHide || {})[fid]; return Array.isArray(h) ? h : []; };
 /** Scelte nascoste e ancora esistenti; un filtro esplicito su quel campo le rende di nuovo visibili. */
 const hidSet = f => hiddenOf(f.id).filter(o => (f.opts || []).includes(o));
 // «Mostra nascosti» (icona barrata accanto all'imbuto): scelta del dispositivo, non cambia gli stati nascosti.
@@ -213,6 +214,7 @@ export function renderSide(el) {
       <div class="topbar">
         <div class="grow" style="padding-left:10px"><div class="apptitle">Progetti</div></div>
         <span class="pvseg" role="group" aria-label="Vista"><button data-a="view" data-v="list">Elenco</button><button data-a="view" data-v="board">Kanban</button></span>
+        <button class="ib" data-a="giro" aria-label="Giro progetti" title="Giro progetti: fai il punto, uno alla volta, sui progetti che vedi">${ic('meet')}</button>
         <button class="ib needs-net" data-a="new" data-only="desk" aria-label="Nuovo progetto" title="Nuovo progetto">${ic('plus')}</button>
         <button class="ib" data-a="lock" data-only="phone" aria-label="Blocca">${ic('lock')}</button>
         <button class="ib" data-only="desk" data-fold="list" aria-label="Nascondi l'elenco" title="Nascondi l'elenco (Ctrl+\\)">${ic('panel')}</button>
@@ -293,6 +295,7 @@ function commonAction(b, el) {
   const id = b.dataset.id || (b.closest('[data-id]') || {}).dataset?.id;
   switch (b.dataset.a) {
     case 'open': app.go({ view: 'projects', proj: id }); return true;
+    case 'giro': import('./giro.js').then(g => g.openSetup({ pids: projects().filter(p => match(p) && shown(p)).map(p => p.id), fromProjects: filtering() || anyHidden() })); return true;
     case 'new': {
       // Telefono, Kanban: il pulsante aggiunge nella colonna in vista.
       const cur = !app.desk && view === 'board' && $('.lanechips .tab[aria-selected="true"]', el);
@@ -925,6 +928,20 @@ function stChanged() {
 }
 function stDirty() { if (!P) return; const f = $('#pStF', P.el); if (f) f.hidden = !stChanged(); }
 const stWhen = iso => { const d = new Date(iso); return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+/** 3.20.0: salva una nuova versione dello «Ultimo stato progetto» da fuori (Giro progetti). true se è cambiato. */
+export function saveProjState(id, md) {
+  md = String(md || '').trim();
+  const cur = stCur(id);
+  if (!store.canWrite() || md === ((cur && cur.md) || '').trim()) return false;
+  const now = new Date().toISOString();
+  store.update(id, d => {
+    const old = d.state;
+    if (old && old.md) d.stateHist = [old, ...(d.stateHist || [])].slice(0, ST_MAX);
+    d.state = { md, v: ((old && old.v) || 0) + 1, at: now };
+  });
+  if (P && P.id === id && P.st) { P.st.setMd(md); P.st.md = md; P.st.norm = null; }
+  return true;
+}
 function saveState(id, quiet = false) {
   if (!P || P.id !== id || !store.canWrite()) return;
   const md = P.st.getMd().trim();
@@ -1424,14 +1441,14 @@ function renderActs(p) {
       <div class="pxbody">${cs.map(actCardHTML).join('') || `<div class="pxempty">${k === 'todo' && !all.length ? 'Le azioni delle riunioni di questo progetto e quelle che aggiungi con +.' : 'Trascina qui un\'azione.'}</div>`}</div></section>`; }).join('');
   }
   // decisioni prese nelle riunioni del progetto
-  const decs = projMeetings(p.id).flatMap(m => (m.d.dec || []).map(x => ({ m, x })));
+  const decs = projMeetings(p.id).flatMap(m => projItemsOf(m, 'dec', p.id).map(x => ({ m, x })));
   $('#pDecSec', el).hidden = !decs.length;
   $('#pDCount', el).textContent = decs.length || '';
   const dh = decs.map(({ m, x }) => `<div class="pdec"><div class="pxt">${esc(x.t)}</div>${x.det ? `<div class="pxdet">${esc(x.det).replace(/^- /gm, '• ').replace(/\n/g, '<br>')}</div>` : ''}
     <div class="pxf">${(x.resp || []).length ? `<span class="muted">${esc(x.resp.join(', '))}</span>` : ''}<span class="grow"></span><button class="pxfrom" data-a="ameet" data-mid="${m.id}">${ic('users', 'sm')}Riunione «${esc(meetLabel(m))}»</button></div></div>`).join('');
   const db = $('#pDecs', el); if (db._h !== dh) { db.innerHTML = dh; db._h = dh; }
 }
-async function moveAct(key, st, pid) {
+export async function moveAct(key, st, pid) {
   const x = findAct(key, pid);
   if (!x || x.st === st || !store.canWrite()) return;
   if (x.m) await setActState(x.m.id, x.a.id, st);

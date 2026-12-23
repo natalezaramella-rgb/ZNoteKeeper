@@ -206,7 +206,22 @@ export function shortTitle(s) {
   return (i > 25 ? cut.slice(0, i) : cut).replace(/[,\s]+$/, '') + '…';
 }
 /** Azioni e decisioni delle riunioni collegate a un progetto. */
-export function projMeetings(pid) { return meetings().filter(m => m.d.proj === pid); }
+export function projMeetings(pid) { return meetings().filter(m => m.d.proj === pid || (m.d.giro && (m.d.giro.pids || []).includes(pid))); }
+/** 3.20.0: nel «Giro progetti» ogni azione/decisione ha il suo progetto (x.proj); nelle altre riunioni vale il progetto della riunione. */
+export const projItemsOf = (m, kind, pid) => (m.d[kind] || []).filter(x => x.proj ? x.proj === pid : m.d.proj === pid);
+const projName = pid => { const p = pid && store.get(pid); return p && store.alive(p) ? (p.d.title || 'Senza titolo') : ''; };
+/** 3.20.0: aggiunge un'azione alla riunione (dal Giro progetti) e, se previsto, la mette in Attività. */
+export function addMeetAct(mid, { t, det = '', resp = [], due = '', proj = '' }) {
+  if (!store.canWrite()) return null;
+  const m = store.get(mid); if (!m) return null;
+  const x = { id: nid(), t, det, resp: [...resp], due: due || '', src: null, ...(proj ? { proj } : {}) };
+  store.update(mid, d => { d.act = d.act || []; d.act.push(x); if (autoTask()) makeTask(m, x); });
+  return x.id;
+}
+export function newMeetingQuiet(extra = {}) {
+  if (!store.canWrite()) return null;
+  return store.create('meeting', null, { title: '', start: new Date().toISOString(), end: null, place: '', proj: '', people: [{ n: ME }], md: '', dec: [], act: [], ...extra });
+}
 export function personMeetings(name) { return meetings().filter(m => involved(m).includes(name)); }
 export const meetLabel = m => { const s = startOf(m); return `${title(m)} · ${s.getDate()} ${MM[s.getMonth()]} ${s.getFullYear()}`; };
 export { rubrica, colorOf, ini };
@@ -263,6 +278,7 @@ export function renderSide(el) {
     el.innerHTML = `
       <div class="topbar">
         <div class="grow" style="padding-left:10px"><div class="apptitle">Riunioni</div></div>
+        <button class="btn ghost small" data-a="giro" title="Giro progetti: fai il punto sui progetti uno alla volta">${ic('proj', 'sm')}<span class="lbl">Giro progetti</span></button>
         <button class="ib" data-a="book" aria-label="Persone in rubrica" title="Persone in rubrica (nome, email, azienda)">${ic('users')}</button>
         <button class="btn primary small needs-net" data-a="new" data-only="desk">${ic('plus', 'sm')}Nuova</button>
         <button class="ib" data-a="lock" data-only="phone" aria-label="Blocca">${ic('lock')}</button>
@@ -279,6 +295,7 @@ export function renderSide(el) {
       else if (b.dataset.a === 'new') newMeeting();
       else if (b.dataset.a === 'lock') app.lock();
       else if (b.dataset.a === 'book') openBook();
+      else if (b.dataset.a === 'giro') import('./giro.js').then(g => g.openSetup());
       else if (b.dataset.a === 'mtag') { QT = QT === b.dataset.tag ? null : b.dataset.tag; renderSide(el); }
     });
     const fi = $('#mFind', el);
@@ -347,6 +364,7 @@ export function renderDetail(el, id) {
       <button class="ib" data-a="back" data-only="phone" aria-label="Indietro">${ic('back')}</button>
       <div class="grow crumb mcrumb" data-only="desk" style="padding-left:12px"></div><div class="grow" data-only="phone"></div>
       <span class="mstate" id="mState"></span>
+      <button class="btn primary small" data-a="giro" id="mGiro" hidden title="Riprendi il giro dei progetti da dove l'hai lasciato">${ic('proj', 'sm')}<span class="lbl">Riprendi il giro</span></button>
       <button class="btn ghost small needs-net" data-a="end" id="mEnd" hidden>${ic('stopsq', 'sm')}<span class="lbl">Termina</span></button>
       <button class="btn ghost small needs-net" data-a="report" title="Manda a tutti il riepilogo con le azioni di ciascuno">${ic('mail', 'sm')}<span class="lbl">Invia report</span></button>
       <button class="ib" data-a="focus" data-only="desk" title="Solo appunti: nasconde elenco e pannelli">${ic('zoomfit')}</button>
@@ -420,6 +438,7 @@ function update(m) {
   st.className = 'mstate ' + (live ? 'live' : '');
   st.textContent = live ? 'In corso' : 'Terminata';
   $('#mEnd', el).hidden = !live || ro();
+  $('#mGiro', el).hidden = !(d.giro && d.giro.open);
   const ed = M.editor;
   if (ed && !el.contains(document.activeElement) && d.md !== ed.md) { ed.setMd(d.md || ''); applyMarks(); }
   if (ed) ed.setReadonly(ro());
@@ -480,7 +499,7 @@ function actBody(m) {
       <button class="mck needs-net" data-a="done" aria-label="${done ? 'Segna da fare' : 'Segna fatta'}">${done ? ic('check') : ''}</button>
       <div class="tx" ${ro() ? '' : 'contenteditable="true"'} data-edit="act">${esc(x.t)}</div>
       <span class="ops">${x.src ? `<button class="ib sm" data-a="goto" title="Vai alla riga negli appunti">${ic('undo', 'sm')}</button>` : ''}<button class="ib sm needs-net" data-a="del" title="Elimina">${ic('trash', 'sm')}</button></span>
-      ${detHTML(x)}<div class="am">${respHTML(x, m)}
+      ${detHTML(x)}<div class="am">${x.proj && projName(x.proj) ? `<button class="mchip" data-a="gproj" data-pid="${esc(x.proj)}" title="Apri il progetto">${ic('proj', 'sm')}${esc(projName(x.proj))}</button>` : ''}${respHTML(x, m)}
         <label class="mchip mst ${actState(x)}" title="Stato dell'azione (lo stesso del Kanban del progetto)"><span>${esc(AST.find(([k]) => k === actState(x))[1])}</span>${ic('chev', 'sm')}<select data-mst aria-label="Stato dell'azione" ${ro() ? 'disabled' : ''}>${AST.map(([k, l]) => `<option value="${k}" ${k === actState(x) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="mchip ${x.due ? (late ? 'late' : '') : 'none'}" title="Data obiettivo">${ic('target', 'sm')}${esc(dueLabel(x.due))}<input type="date" data-due value="${esc(x.due || '')}" aria-label="Data obiettivo" ${ro() ? 'disabled' : ''}></label>
         ${t ? `<button class="mchip intask" data-a="opentask" title="Apri in Attività">${ic('tasks', 'sm')}In Attività</button>` : `<button class="mchip totask needs-net" data-a="totask" title="Crea l'attività nella lista Riunioni">${ic('tasks', 'sm')}→ Attività</button>`}
@@ -689,6 +708,8 @@ function onClick(e, fromSheet = false) {
     case 'close': app.go({ meet: null }); break;
     case 'menu': meetMenu(id); break;
     case 'report': openReport(id); break;
+    case 'giro': import('./giro.js').then(g => g.openGiro(id)); break;
+    case 'gproj': closeSheet(); app.go({ view: 'projects', proj: b.dataset.pid }); break;
     case 'end': if (store.canWrite()) { store.update(id, d => { d.end = new Date().toISOString(); }); toast('Riunione terminata alle ' + hm(new Date()), 'Invia report', () => openReport(id)); } break;
     case 'when': editWhen(id); break;
     case 'metaopen': M.metaOpen = !M.metaOpen; layoutClasses(); break;
@@ -1065,7 +1086,7 @@ function toMarkdown(m) {
   (d.dec || []).forEach((x, i) => { L.push(`${i + 1}. ${x.t}${(x.resp || []).length ? ' — ' + x.resp.join(', ') : ''}`); if (x.det) L.push(x.det.split('\n').map(l => '   ' + l).join('\n')); });
   if (!(d.dec || []).length) L.push('—');
   L.push('', '## Azioni', '', '| Azione | Responsabili | Data obiettivo | Stato |', '|---|---|---|---|');
-  (d.act || []).forEach(x => L.push(`| ${(x.t + (x.det ? ': ' + x.det.replace(/^- /gm, '').split('\n').join('; ') : '')).replace(/\|/g, '/')} | ${(x.resp || []).join(', ') || '—'} | ${x.due ? fdate(x.due) : '—'} | ${actDone(x) ? 'fatta' : 'aperta'} |`));
+  (d.act || []).forEach(x => L.push(`| ${((x.proj && projName(x.proj) ? projName(x.proj) + ': ' : '') + x.t + (x.det ? ': ' + x.det.replace(/^- /gm, '').split('\n').join('; ') : '')).replace(/\|/g, '/')} | ${(x.resp || []).join(', ') || '—'} | ${x.due ? fdate(x.due) : '—'} | ${actDone(x) ? 'fatta' : 'aperta'} |`));
   L.push('', '## Appunti', '', d.md || '');
   return L.join('\n');
 }
@@ -1131,7 +1152,7 @@ function mailHTML(m, n) {
   <div style="${H}">Decisioni</div>
   ${(d.dec || []).length ? `<table style="border-collapse:collapse;width:100%;font-size:14px;color:#1B1C1F"><tr><th style="${th};border-left:5px solid transparent">#</th><th style="${th}">Decisione</th><th style="${th}">Responsabili</th></tr>${d.dec.map((x, i) => { const me = (x.resp || []).includes(n); return `<tr><td style="${td0(me)}">${i + 1}</td><td style="${td(me)}">${esc(x.t)}${tuo(me)}${det(x)}</td><td style="${td(me)}">${esc(names(x.resp))}</td></tr>`; }).join('')}</table>` : '<p style="margin:0;color:#7A7B80">Nessuna decisione.</p>'}
   <div style="${H}">Azioni</div>
-  ${(d.act || []).length ? `<table style="border-collapse:collapse;width:100%;font-size:14px;color:#1B1C1F"><tr><th style="${th};border-left:5px solid transparent">Azione</th><th style="${th}">Responsabili</th><th style="${th}">Data obiettivo</th></tr>${d.act.map(a => { const me = (a.resp || []).includes(n); return `<tr><td style="${td0(me)}">${esc(a.t)}${actDone(a) ? ' <i>(fatta)</i>' : ''}${tuo(me)}${det(a)}</td><td style="${td(me)}">${esc(names(a.resp))}</td><td style="${td(me)};white-space:nowrap">${esc(fdate(a.due))}</td></tr>`; }).join('')}</table>` : '<p style="margin:0;color:#7A7B80">Nessuna azione.</p>'}
+  ${(d.act || []).length ? `<table style="border-collapse:collapse;width:100%;font-size:14px;color:#1B1C1F"><tr><th style="${th};border-left:5px solid transparent">Azione</th><th style="${th}">Responsabili</th><th style="${th}">Data obiettivo</th></tr>${d.act.map(a => { const me = (a.resp || []).includes(n); return `<tr><td style="${td0(me)}">${a.proj && projName(a.proj) ? `<b>${esc(projName(a.proj))}:</b> ` : ''}${esc(a.t)}${actDone(a) ? ' <i>(fatta)</i>' : ''}${tuo(me)}${det(a)}</td><td style="${td(me)}">${esc(names(a.resp))}</td><td style="${td(me)};white-space:nowrap">${esc(fdate(a.due))}</td></tr>`; }).join('')}</table>` : '<p style="margin:0;color:#7A7B80">Nessuna azione.</p>'}
   <p style="margin:24px 0 0;padding-top:10px;border-top:1px solid #EDEDEF;font-size:12px;color:#8A8B90">Per correzioni rispondi a questa email: arriva a chi ha organizzato la riunione.<br>Inviato con ZNoteKeeper.</p>
 </div>`;
 }
@@ -1205,3 +1226,4 @@ function openReport(id) {
     if (t.dataset.ropt) { RP[t.dataset.ropt] = t.checked; draw(); }
   });
 }
+export { openReport };
