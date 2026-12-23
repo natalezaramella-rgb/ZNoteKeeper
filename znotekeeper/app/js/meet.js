@@ -151,7 +151,8 @@ function meetList() {
 }
 const taskOf = a => { const t = a.task && store.get(a.task); return t && store.alive(t) ? t : null; };
 const actDone = a => { const t = taskOf(a); return t ? !!t.completed : !!a.done; };
-const mine = a => (a.resp || []).includes(ME);
+// 3.18.2: tutte le azioni vanno in Attività (con i responsabili); in Attività «Solo mie» nasconde quelle degli altri.
+const mine = () => true;
 /** Stati delle azioni (Kanban nel progetto): «Fatta» coincide con l'attività completata, se c'è. */
 export const AST = [['todo', 'Da fare'], ['doing', 'In corso'], ['wait', 'In attesa'], ['done', 'Fatta']];
 export const actState = a => actDone(a) ? 'done' : (a.st && a.st !== 'done' && AST.some(([k]) => k === a.st) ? a.st : 'todo');
@@ -183,6 +184,18 @@ export function editMeetAct(mid, xid, { t, det, resp, due }) {
     } else if (autoTask() && (resp || []).includes(ME)) makeTask(m, a);
   });
 }
+/** 3.18.2, una volta: le azioni aperte delle riunioni ancora senza attività (quelle degli altri) la ricevono. */
+export async function allActsToTasks() {
+  const st = store.get('settings');
+  if (!st || !st.d || st.d.meetAllTasks || !store.canWrite()) return 0;
+  let n = 0;
+  if (autoTask()) for (const m of meetings()) {
+    if (!(m.d.act || []).some(a => !taskOf(a) && !actDone(a))) continue;
+    store.update(m.id, d => { for (const a of d.act || []) if (!taskOf(a) && !actDone(a)) { makeTask(m, a); n++; } });
+  }
+  await store.update('settings', d => { d.meetAllTasks = true; });
+  return n;
+}
 /** Titolo breve da un testo lungo: la prima frase, o le prime parole (circa 60 caratteri). */
 export function shortTitle(s) {
   s = String(s || '').replace(/\s+/g, ' ').trim();
@@ -208,7 +221,7 @@ function makeTask(m, a) {
   if (taskOf(a)) return a.task;
   const due = a.due ? { date: a.due } : null;
   a.tt = a.t;
-  a.task = store.create('task', meetList(), { title: a.t, notes: taskNotes(m, a), star: false, due, repeat: { every: 'none' }, tags: tagsIn(m.d.title), meet: m.id }, { first: true, plain: plainDue(due) });
+  a.task = store.create('task', meetList(), { title: a.t, notes: taskNotes(m, a), star: false, due, repeat: { every: 'none' }, tags: tagsIn(m.d.title), meet: m.id, resp: [...(a.resp || [])] }, { first: true, plain: plainDue(due) });
   return a.task;
 }
 function syncTask(m, a) {
@@ -219,8 +232,8 @@ function syncTask(m, a) {
   const last = a.tt === undefined ? t.d.title : a.tt;
   const title = t.d.title === last ? a.t : t.d.title;
   a.tt = a.t;
-  const d = { ...t.d, title, due };
-  if (d.title === t.d.title && JSON.stringify(t.d.due || null) === JSON.stringify(due)) return;
+  const d = { ...t.d, title, due, resp: [...(a.resp || [])] };
+  if (d.title === t.d.title && JSON.stringify(t.d.due || null) === JSON.stringify(due) && JSON.stringify(t.d.resp || []) === JSON.stringify(d.resp)) return;
   store.save(t.id, { d, ...plainDue(due) });
 }
 
@@ -481,7 +494,7 @@ function panHTML(kind, m, inSheet = false) {
   return `<section class="mpan ${kind} ${open ? 'open' : ''}">
     ${inSheet ? '' : `<button class="mph" data-a="toggle" data-k="${kind}" aria-expanded="${open}">${ic('chev', 'sm chev')}${isD ? 'Decisioni' : 'Azioni'}<span class="num">${n}</span></button>`}
     <div class="mpb">${isD ? decBody(m) : actBody(m)}</div>
-    ${isD || ro() ? '' : `<label class="mpfoot"><input type="checkbox" data-auto ${autoTask() ? 'checked' : ''}>Metti in Attività le azioni assegnate a me</label>`}
+    ${isD || ro() ? '' : `<label class="mpfoot"><input type="checkbox" data-auto ${autoTask() ? 'checked' : ''}>Metti le azioni in Attività › Riunioni (anche quelle degli altri)</label>`}
   </section>`;
 }
 const rubHTML = m => `<datalist id="mRub">${[...new Set([...(m.d.people || []).map(p => p.n), ME, ...rubrica()])].map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
@@ -691,7 +704,7 @@ function onClick(e, fromSheet = false) {
     case 'rmp': if (store.canWrite()) store.update(id, d => { d.people.splice(+b.dataset.i, 1); }); break;
     case 'goto': if (x) { const it = (store.get(id).d[x.kind] || []).find(y => y.id === x.xid); if (it && it.src) gotoLine(it.src); } break;
     case 'del': if (x) removeX(x.kind, x.xid); break;
-    case 'rmresp': if (x) editX(x.kind, x.xid, (it, d, m) => { it.resp.splice(+b.dataset.i, 1); }); break;
+    case 'rmresp': if (x) editX(x.kind, x.xid, (it, d, m) => { it.resp.splice(+b.dataset.i, 1); if (x.kind === 'act') syncTask(m, it); }); break;
     case 'done': if (x) toggleDone(x.xid); break;
     case 'totask': if (x) { editX('act', x.xid, (it, d, m) => { makeTask(m, it); }); toast('Attività creata nella lista «Riunioni»'); } break;
     case 'opentask': if (x) { const it = (store.get(id).d.act || []).find(y => y.id === x.xid); const t = it && taskOf(it); if (t) { closeSheet(); app.go({ view: 'tasks', list: t.parent_id, task: t.id }); } } break;
@@ -935,7 +948,7 @@ function addRespName(x, n, m) {
   editX(x.kind, x.xid, (it, d, mm) => {
     it.resp = it.resp || [];
     if (!it.resp.includes(n)) it.resp.push(n);
-    if (x.kind === 'act' && n === ME && autoTask() && !taskOf(it)) { makeTask(mm, it); made = true; }
+    if (x.kind === 'act' && autoTask() && !taskOf(it)) { makeTask(mm, it); made = true; }
     else if (x.kind === 'act') syncTask(mm, it);
   });
   if (made) toast('Messa anche in Attività › Riunioni');
@@ -955,7 +968,7 @@ function setAuto(on) {
   if (!on || !M) return;
   let n = 0;
   store.update(M.id, d => { const m = store.get(M.id); for (const a of d.act || []) if (mine(a) && !taskOf(a) && !actDone(a)) { makeTask(m, a); n++; } });
-  if (n) toast(`${n} ${n === 1 ? 'azione tua messa' : 'azioni tue messe'} in Attività`);
+  if (n) toast(`${n} ${n === 1 ? 'azione messa' : 'azioni messe'} in Attività`);
 }
 function toggleDone(xid) {
   const m = store.get(M.id);

@@ -24,7 +24,10 @@ const subs = id => store.children(id, 'task');
 // 3.16.0: le attività create da Claude (d.by = 'claude') stanno fuori dalla schermata finché non si accende «Attività di Claude».
 const byClaude = t => !!(t && t.d && t.d.by === 'claude');
 const showClaude = () => !!store.settings().showClaudeTasks;
-const shown = t => showClaude() || !byClaude(t);
+// 3.18.2: «Solo mie» nasconde le attività assegnate solo ad altri (es. azioni delle riunioni).
+const others = t => { const r = t && t.d && t.d.resp; return !!(r && r.length && !r.includes('Io')); };
+const onlyMine = () => !!store.settings().onlyMineTasks;
+const shown = t => (showClaude() || !byClaude(t)) && (!onlyMine() || !others(t));
 
 function currentList() {
   const R = app.R;
@@ -149,11 +152,13 @@ function sideHTML() {
   const nStar = store.all('task').filter(t => t.d.star && !t.completed && shown(t) && listOf(t) && store.alive(listOf(t))).length;
   const tags = taskTagCounts();
   const nCl = store.all('task').filter(t => byClaude(t) && !t.completed && !isSub(t) && listOf(t) && store.alive(listOf(t))).length;
+  const nOth = store.all('task').filter(t => others(t) && !t.completed && listOf(t) && store.alive(listOf(t))).length;
   return `<div class="tside">
     <button class="tcreate needs-net" data-a="add">${ic('plus')}Crea</button>
     <button class="tnav" data-a="all" aria-current="${!filtering() && view !== 'cal'}">${ic('tasks')}Tutte le attività</button>
     <button class="tnav" data-a="f-star" aria-current="${F.star}">${ic('star')}Speciali${nStar ? `<span class="cnt">${nStar}</span>` : ''}</button>
     ${nCl || showClaude() ? `<label class="tlrow tclaude" title="Attività create da Claude: nascoste finché non le mostri"><input type="checkbox" data-claude ${showClaude() ? 'checked' : ''} aria-label="Mostra le attività di Claude"><span class="nm">Attività di Claude</span><span class="cnt">${nCl || ''}</span></label>` : ''}
+    ${nOth || onlyMine() ? `<label class="tlrow tclaude" title="Nasconde le attività assegnate solo ad altre persone"><input type="checkbox" data-mine ${onlyMine() ? 'checked' : ''} aria-label="Solo le mie attività"><span class="nm">Solo mie</span><span class="cnt">${nOth ? nOth + ' di altri' : ''}</span></label>` : ''}
     <div class="tsec">Elenchi</div>
     ${ls.map(l => `<label class="tlrow" data-id="${l.id}"><input type="checkbox" data-vis="${l.id}" ${hid.has(l.id) ? '' : 'checked'} aria-label="Mostra «${esc(title(l))}»"><span class="nm">${esc(title(l))}</span>${laneColor(l) ? `<span class="ldot" style="--lane:${laneColor(l)}"></span>` : ''}<span class="cnt">${openCount(l.id) || ''}</span></label>`).join('')}
     ${ls.length ? '' : '<p class="muted" style="padding:4px 12px;font-size:13px">Ancora nessun elenco.</p>'}
@@ -200,12 +205,12 @@ export function renderSide(el) {
   if (el._bound) return;
   el._bound = true;
   el.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) sideAction(b); });
-  el.addEventListener('change', e => { const c = e.target.closest('[data-vis]'); if (c) setVisible(c.dataset.vis, c.checked); if (e.target.closest('[data-claude]')) setShowClaude(e.target.checked); });
+  el.addEventListener('change', e => { const c = e.target.closest('[data-vis]'); if (c) setVisible(c.dataset.vis, c.checked); if (e.target.closest('[data-claude]')) setShowClaude(e.target.checked); if (e.target.closest('[data-mine]')) store.update('settings', d => { d.onlyMineTasks = !!e.target.checked; }); });
 }
 function listsSheet() {
   const el = sheet(`<h3>Elenchi e tag</h3><div class="side-sheet">${sideHTML()}</div>`, { label: 'Elenchi e tag' });
   el.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && b.dataset.a !== 'new-list' && b.dataset.a !== 'add') closeOverlay(); if (b) sideAction(b); });
-  el.addEventListener('change', e => { const c = e.target.closest('[data-vis]'); if (c) setVisible(c.dataset.vis, c.checked); if (e.target.closest('[data-claude]')) setShowClaude(e.target.checked); });
+  el.addEventListener('change', e => { const c = e.target.closest('[data-vis]'); if (c) setVisible(c.dataset.vis, c.checked); if (e.target.closest('[data-claude]')) setShowClaude(e.target.checked); if (e.target.closest('[data-mine]')) store.update('settings', d => { d.onlyMineTasks = !!e.target.checked; }); });
 }
 
 // ---------- schermata a colonne ----------
@@ -687,6 +692,9 @@ export function spawnRepeat(t) {
 
 /** 3.18.1: un'attività nata da un'azione del progetto (d.pact) completata o riaperta cambia anche lo stato dell'azione. */
 function pactDone(t, done) {
+  // 3.18.2: prossimo passo del CRM fatto (o riaperto) da Attività.
+  const ap = t && t.d && t.d.appt && store.get(t.d.appt);
+  if (ap && store.alive(ap) && store.canWrite() && !!ap.d.nextDone !== done) store.update(ap.id, d => { d.nextDone = done; });
   const n = t && t.d && t.d.pact && store.get(t.d.pact);
   if (!n || !store.alive(n) || !store.canWrite()) return;
   const st = done ? 'done' : (n.d.st === 'done' ? 'todo' : n.d.st);

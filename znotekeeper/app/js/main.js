@@ -14,6 +14,7 @@ import { migrate as migrateTree } from './struct.js';
 import * as tasks from './tasks.js';
 import * as projects from './projects.js';
 import * as meet from './meet.js';
+import * as crmSales from './crm-sales.js';
 import * as search from './search.js';
 import * as settings from './settings.js';
 import * as access from './access.js';
@@ -201,6 +202,10 @@ async function enter({ readonly, fresh }) {
     try { await people.migrateRel(); } catch (e) { console.warn('tipo aziende', e); }
     // 3.18.1: le azioni dei progetti compaiono anche in Attività › Progetti.
     try { projects.syncAllPactTasks(); } catch (e) { console.warn('azioni dei progetti', e); }
+    // 3.18.2: tutte le azioni delle riunioni in Attività › Riunioni.
+    try { await meet.allActsToTasks(); } catch (e) { console.warn('azioni delle riunioni', e); }
+    // 3.18.2: i prossimi passi del CRM in Attività › CRM.
+    try { crmSales.syncAllNextTasks(); } catch (e) { console.warn('prossimi passi CRM', e); }
     importInbox().catch(e => console.warn(e));
     if (crm.enabled()) crmShared.init().catch(e => console.warn('CRM', e));
     if (store.zOpen()) vault.ensureKeys().catch(e => console.warn('chiavi secrets', e));

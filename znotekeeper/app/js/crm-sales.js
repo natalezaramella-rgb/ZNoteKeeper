@@ -8,6 +8,7 @@ import * as people from './people.js';
 import { ro, go, norm, num, eur, eur2, fmtN, kEur, nid, addrOf, mapsUrl, coSections, coBadges, ctSections } from './crm-core.js';
 import { products, prodLabel, priceFor, listsFor } from './crm-catalog.js';
 import { sGet, ready as sharedReady } from './crm-shared.js';
+import { plainDue } from './tasks.js';
 
 // ---------- costanti e aiuti ----------
 export const STAGES = [['Nuova', 's3'], ['Qualificata', 's6'], ['Offerta', 's4'], ['Trattativa', 's1'], ['Vinta', 's2'], ['Persa', 'muted']];
@@ -52,6 +53,49 @@ export function overdue(c) {
 }
 export function toVisit() {
   return people.companies().map(c => ({ c, late: overdue(c), lv: lastVisit(c.id), next: nextAppt(c.id) })).filter(x => x.late !== null && x.late > 0 && !x.next).sort((a, b) => b.late - a.late);
+}
+// ---------- 3.18.2: il «Prossimo passo» di visite e appuntamenti è anche un'attività nell'elenco «CRM» ----------
+function crmList() {
+  const ls = store.all('list');
+  const l = ls.find(x => x.d && x.d.crmList) || ls.find(x => norm(x.d && x.d.title) === 'crm');
+  return l ? l.id : store.create('list', null, { title: 'CRM', crmList: true });
+}
+const nextTitle = d => { const co = d.co ? people.coName(d.co) : ''; return (d.next || 'Ricontattare') + (co ? ' · ' + co : ''); };
+const nextNotes = d => { const co = d.co ? people.coName(d.co) : ''; const ty = (TYPES.find(x => x[0] === d.type) || TYPES[0])[1]; return `Prossimo passo da: ${ty} del ${fdate(d.date)}${d.title ? ` («${d.title}»)` : ''}.${co ? `\nAzienda: ${co}.` : ''}`; };
+/** Crea, aggiorna o toglie l'attività del prossimo passo di un appuntamento. */
+export function syncNextTask(id) {
+  const a = store.get(id);
+  if (!a || !store.canWrite()) return;
+  const d = a.d || {};
+  const t = d.ntask ? store.get(d.ntask) : null;
+  const want = store.alive(a) && (String(d.next || '').trim() || d.nextDate) && d.st !== 'cancel';
+  if (!want) {
+    if (t && store.alive(t) && !t.completed) store.trash(t.id);
+    if (d.ntask && store.alive(a)) store.update(id, x => { delete x.ntask; delete x.ntt; });
+    return;
+  }
+  const due = d.nextDate ? { date: d.nextDate } : null, title = nextTitle(d), done = !!d.nextDone;
+  if (!t || !store.alive(t)) {
+    if (t) return; // eliminata a mano in Attività: non si ricrea
+    const tid = store.create('task', crmList(), { title, notes: nextNotes(d), star: false, due, repeat: { every: 'none' }, tags: [], appt: id, co: d.co || '' },
+      { first: true, plain: { ...plainDue(due), ...(done ? { completed: true } : {}) } });
+    store.update(id, x => { x.ntask = tid; x.ntt = title; });
+    return;
+  }
+  const nd = { ...t.d };
+  if (t.d.title === (d.ntt ?? t.d.title) && t.d.title !== title) nd.title = title; // un titolo cambiato a mano in Attività resta
+  if (JSON.stringify(t.d.due || null) !== JSON.stringify(due)) nd.due = due;
+  if ((t.d.co || '') !== (d.co || '')) nd.co = d.co || '';
+  if (JSON.stringify(nd) !== JSON.stringify(t.d)) store.save(t.id, { d: nd, ...plainDue(due) });
+  if (!!t.completed !== done) store.batch([{ id: t.id, completed: done }]);
+  if (d.ntt !== title) store.update(id, x => { x.ntt = title; });
+}
+/** All'avvio: i prossimi passi aperti senza attività la ricevono. */
+export function syncAllNextTasks() {
+  if (!store.canWrite()) return 0;
+  let n = 0;
+  for (const a of store.all('appt')) if (!a.d.ntask && !a.d.nextDone && (String(a.d.next || '').trim() || a.d.nextDate) && a.d.st !== 'cancel') { syncNextTask(a.id); n++; }
+  return n;
 }
 /** Da riprendere: prossimi passi scaduti, opportunità oltre l'obiettivo o ferme da 30 giorni. */
 export function followUps() {
@@ -127,14 +171,15 @@ export function editAppt(id, d0) {
     const myId = it ? it.id : store.create('appt', null, nd, { sort: 0 });
     if (it) store.update(it.id, x => Object.assign(x, nd));
     // Il prossimo passo di una visita precedente è considerato fatto quando si registra la successiva.
-    if (nd.st === 'done') for (const a of appts()) if (a.d.co === nd.co && a.id !== myId && a.d.st === 'done' && a.d.nextDate && !a.d.nextDone && a.d.date <= nd.date) store.update(a.id, x => { x.nextDone = true; });
+    if (nd.st === 'done') for (const a of appts()) if (a.d.co === nd.co && a.id !== myId && a.d.st === 'done' && a.d.nextDate && !a.d.nextDone && a.d.date <= nd.date) { store.update(a.id, x => { x.nextDone = true; }); syncNextTask(a.id); }
+    syncNextTask(myId);
     return true;
   };
   $('[data-ok]', s).onclick = () => { if (save(read())) closeOverlay(); };
   const db = $('[data-done]', s);
   if (db) db.onclick = () => { d.st = 'done'; $('.apdone', s).hidden = false; db.remove(); $('#apO', s).focus(); };
   const del = $('[data-del]', s);
-  if (del) del.onclick = async () => { closeOverlay(); if (await confirmDialog('Eliminare l\'appuntamento?', '', { ok: 'Elimina', danger: true })) { await store.trash(it.id); toast('Eliminato.', 'Annulla', () => store.restore(it.id)); } };
+  if (del) del.onclick = async () => { closeOverlay(); if (await confirmDialog('Eliminare l\'appuntamento?', '', { ok: 'Elimina', danger: true })) { const tk = it.d.ntask && store.get(it.d.ntask); await store.trash(it.id); if (tk && store.alive(tk) && !tk.completed) await store.trash(tk.id); toast('Eliminato.', 'Annulla', () => { store.restore(it.id); if (tk) store.restore(tk.id); }); } };
 }
 const apptRow = (a, showDate = false) => {
   const ty = TYPES.find(x => x[0] === a.d.type) || TYPES[0];
