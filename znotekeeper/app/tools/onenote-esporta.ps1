@@ -38,7 +38,7 @@ if ($wpf -and -not $SenzaTrascrizione) {
     [void][Windows.UI.Input.Inking.Analysis.InkAnalyzer, Windows.UI.Input.Inking.Analysis, ContentType = WindowsRuntime]
     [void][Windows.UI.Input.Inking.Analysis.InkAnalysisResult, Windows.UI.Input.Inking.Analysis, ContentType = WindowsRuntime]
     [void][Windows.UI.Input.Inking.Analysis.InkAnalysisNodeKind, Windows.UI.Input.Inking.Analysis, ContentType = WindowsRuntime]
-    [void][Windows.Foundation.Point, Windows.Foundation, ContentType = WindowsRuntime]
+    [void][Windows.Foundation.Point]   # in PowerShell 5.1 e' un tipo .NET, non WinRT
     $asTask = @([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0].MakeGenericMethod([Windows.UI.Input.Inking.Analysis.InkAnalysisResult])
     $rec = $true
   } catch { $rec = $false }
