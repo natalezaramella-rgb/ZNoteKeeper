@@ -176,12 +176,14 @@ export async function pageHtml(doc, io) {
     return tg.hasAttribute('completed') && (CHECK_SYMBOLS.has(def.symbol) || /to.?do|da fare|discut|pianific|chiam|call|planner|outlook|task/i.test(def.name || ''));
   };
 
-  // Scrittura a mano: il testo riconosciuto da OneNote (la pagina com'era resta nel PDF allegato).
+  // Scrittura a mano: il testo riconosciuto da OneNote (la pagina com'era può restare nel PDF allegato, se scelto).
   const inkText = el => {
     const words = el.localName === 'InkWord' ? [el] : [...el.getElementsByTagName('*')].filter(x => x.localName === 'InkWord');
     const t = words.map(w => attr(w, 'recognizedText')).filter(Boolean).join(' ').trim();
     return t ? esc(t) + ' ' : '';
   };
+  // Note scritte a mano salvate da OneNote come disegni: la trascrizione fatta dallo script (znkText).
+  const drawnText = el => attr(el, 'znkText').split('\n').map(x => x.trim()).filter(Boolean).map(x => esc(x)).join('<br>');
   // Disegni a mano: tutti quelli della pagina in un solo disegno, dove compare il primo.
   const inkEls = [...page.getElementsByTagName('*')].filter(x => x.localName === 'InkDrawing' && x.getAttribute('znkInk'));
   let inkDone = false;
@@ -197,7 +199,7 @@ export async function pageHtml(doc, io) {
       if (n === 'T') out += tHtml(c);
       else if (n === 'Image') out += await io.image(c);
       else if (n === 'InsertedFile' || n === 'MediaFile') out += await io.file(c);
-      else if (n === 'InkDrawing') out += await inkOnce();
+      else if (n === 'InkDrawing') out += drawnText(c) + await inkOnce();
       else if (n === 'InkWord' || n === 'InkParagraph') out += inkText(c);
       else if (n === 'Table') out += await table(c);
     }
@@ -272,12 +274,36 @@ export async function pageHtml(doc, io) {
     const n = el.localName;
     if (n === 'Outline') { for (const ch of kids(el, 'OEChildren')) html += await blocks(ch); }
     else if (n === 'Image') { const s = await io.image(el); if (s) html += `<p>${s}</p>`; }
-    else if (n === 'InkDrawing') { const s = await inkOnce(); if (s) html += `<p>${s}</p>`; }
+    else if (n === 'InkDrawing') { const tx = drawnText(el); if (tx) html += `<p>${tx}</p>`; const s = await inkOnce(); if (s) html += `<p>${s}</p>`; }
     else { const s = await io.file(el); if (s) html += `<p>${s}</p>`; }
   }
   const t = kid(page, 'Title');
   const titleText = t ? plain(kids(t, 'OE').map(oe => kids(oe, 'T').map(x => x.textContent).join(' ')).join(' ')) : '';
   return { html, title: titleText || attr(page, 'name') };
+}
+
+/** Toglie i punti che non cambiano la forma del tratto (Ramer-Douglas-Peucker). p = [x,y,x,y,…] */
+export function simplify(p, tol = 0.3) {
+  const n = p.length >> 1;
+  if (n < 3) return p;
+  const keep = new Uint8Array(n);
+  keep[0] = keep[n - 1] = 1;
+  const st = [[0, n - 1]];
+  while (st.length) {
+    const [a, b] = st.pop();
+    const ax = p[2 * a], ay = p[2 * a + 1], dx = p[2 * b] - ax, dy = p[2 * b + 1] - ay, L = dx * dx + dy * dy;
+    let far = -1, max = tol * tol;
+    for (let i = a + 1; i < b; i++) {
+      const px = p[2 * i] - ax, py = p[2 * i + 1] - ay;
+      const t = L ? Math.max(0, Math.min(1, (px * dx + py * dy) / L)) : 0;
+      const d = (px - t * dx) ** 2 + (py - t * dy) ** 2;
+      if (d > max) { max = d; far = i; }
+    }
+    if (far > 0) { keep[far] = 1; st.push([a, far], [far, b]); }
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) if (keep[i]) out.push(p[2 * i], p[2 * i + 1]);
+  return out;
 }
 
 /** Tratti di un disegno di OneNote (JSON dello script) → disegno di ZNoteKeeper sul foglio 800×1000. */
@@ -296,7 +322,7 @@ export function inkToDrawing(strokes) {
     for (let i = 0; i + 1 < s.p.length; i += 2) p.push(Math.round((M + (s.p[i] - x0) * sc) * 10) / 10, Math.round((M + (s.p[i + 1] - y0) * sc) * 10) / 10);
     const hl = !!s.hl;
     const w = Math.max(1, Math.min(40, (+s.s || 2) * sc));
-    out.push({ t: hl ? 'hl' : 'pen', c: /^#[0-9A-F]{6}$/i.test(s.c) ? s.c : '#17211E', s: Math.round((hl ? w / 3 : w) * 10) / 10, p });
+    out.push({ t: hl ? 'hl' : 'pen', c: /^#[0-9A-F]{6}$/i.test(s.c) ? s.c : '#17211E', s: Math.round((hl ? w / 3 : w) * 10) / 10, p: simplify(p) });
   }
   return out.length ? { v: 1, w: SHEET_W, h: SHEET_H, strokes: out } : null;
 }
@@ -353,8 +379,85 @@ function secColor(hex, i) {
 
 // ---------- importazione ----------
 function progress(title) {
-  const el = sheet(`<h3>${esc(title)}</h3><p class="muted" id="oneProg">Preparo…</p><p class="muted" style="font-size:.85em">Non chiudere la pagina finché non ha finito.</p>`);
-  return t => { const p = $('#oneProg', el); if (p) p.textContent = t; };
+  const say = t => { const p = $('#oneProg', el); if (p) p.textContent = t; };
+  say.stop = false;
+  const el = sheet(`<h3>${esc(title)}</h3><p class="muted" id="oneProg">Preparo…</p><p class="muted" style="font-size:.85em">Non chiudere la pagina finché non ha finito.</p><div class="row-end"><button type="button" class="btn ghost" id="oneStop">Interrompi</button></div>`,
+    { onClose: () => { say.stop = true; } });
+  $('#oneStop', el).addEventListener('click', e => { say.stop = true; e.target.disabled = true; e.target.textContent = 'Mi fermo…'; });
+  return say;
+}
+const MB = n => (n / 1048576).toLocaleString('it-IT', { maximumFractionDigits: n < 10485760 ? 1 : 0 }) + ' MB';
+const DB = 4 / 3; // i dati cifrati stanno nel database in base64
+const dbDown = e => !!e && (e.code === 'offline' || e.code === 'znk_locked' || e.status >= 500);
+
+/** Riduce un'immagine (larghezza 1600, altezza 4000, WebP). Se non conviene o non si può, resta com'è. */
+export async function shrinkImage(bytes, type) {
+  if (type === 'image/gif' || bytes.length < 40000) return { bytes, type };
+  try {
+    const bmp = await createImageBitmap(new Blob([bytes], { type }));
+    const sc = Math.min(1, 1600 / bmp.width, 4000 / bmp.height);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * sc)); c.height = Math.max(1, Math.round(bmp.height * sc));
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+    g.drawImage(bmp, 0, 0, c.width, c.height);
+    if (bmp.close) bmp.close();
+    const b = await new Promise(r => c.toBlob(r, 'image/webp', 0.8));
+    if (b && b.type === 'image/webp' && b.size < bytes.length * 0.9) return { bytes: new Uint8Array(await b.arrayBuffer()), type: 'image/webp' };
+  } catch (e) { /* formato non leggibile dal browser */ }
+  return { bytes, type };
+}
+
+/** Peso di quello che si importerà, prima di salvare qualsiasi cosa. */
+async function measure(zip, pages, say) {
+  const r = { img: 0, nImg: 0, imgSmall: 0, pdf: 0, nPdf: 0, files: 0 };
+  const pick = []; // campione casuale di immagini, per stimare quanto si riducono
+  for (let i = 0; i < pages.length && !say.stop; i++) {
+    if (i % 5 === 0) say(`Misuro il contenuto: pagina ${i + 1} di ${pages.length}…`);
+    const xml = pages[i].file ? await zip.text(pages[i].file) : null;
+    if (!xml) continue;
+    const pdf = /\bznkPdf="([^"]+)"/.exec(xml);
+    if (pdf && /<(?:\w+:)?Ink(?:Word|Paragraph)\b|\bznkText="/.test(xml)) { const e = zip.entries.get(pdf[1]); if (e) { r.pdf += e.csize; r.nPdf++; } }
+    for (const m of xml.matchAll(/<(?:\w+:)?(?:InsertedFile|MediaFile)\b[^>]*\bznkFile="([^"]+)"/g)) { const e = zip.entries.get(m[1]); if (e) r.files += e.csize; }
+    const re = /<(?:\w+:)?Image\b([^>]*)>/g;
+    for (let m; (m = re.exec(xml));) {
+      if (m[1].endsWith('/')) continue;
+      const end = xml.slice(re.lastIndex).search(/<\/(?:\w+:)?Image>/);
+      if (end < 0) break;
+      const body = xml.slice(re.lastIndex, re.lastIndex + end);
+      re.lastIndex += end;
+      const d = /<(?:\w+:)?Data>([^<]*)</.exec(body);
+      if (!d) continue;
+      const size = d[1].length * 0.75;
+      r.img += size; r.nImg++;
+      const type = IMG_TYPE[(/\bformat="(\w+)"/.exec(m[1]) || [])[1] || 'png'];
+      if (!type) continue;
+      const k = pick.length < 12 ? pick.length : Math.floor(Math.random() * r.nImg);
+      if (k < 12) pick[k] = { b64: (' ' + d[1]).slice(1), type };
+    }
+  }
+  let a = 0, b = 0;
+  for (const s of pick) { if (say.stop) break; try { const bytes = b64bytes(s.b64); const o = await shrinkImage(bytes, s.type); a += bytes.length; b += o.bytes.length; } catch (e) { /* */ } }
+  r.imgSmall = a ? r.img * b / a : 0;
+  return r;
+}
+
+/** Scelte di peso. Restituisce { small, pdf } o null. */
+function askWeight(m) {
+  return new Promise(res => {
+    let done = false;
+    const el = sheet(`<h3>Quanto spazio occuperà</h3><p class="muted">Lo spazio è quello nel database del sito: controlla nel pannello dell'hosting quanto ne resta libero. Se si riempie, il sito smette di salvare.</p>
+      <form>
+      <label class="check-line"><input type="checkbox" name="small" checked> <span>Riduci le immagini (${m.nImg}): circa ${MB(m.imgSmall * DB)} invece di ${MB(m.img * DB)}</span></label>
+      ${m.nPdf ? `<label class="check-line"><input type="checkbox" name="pdf"> <span>Allega in PDF l'originale ${m.nPdf === 1 ? "dell'unica pagina scritta" : `delle ${m.nPdf} pagine scritte`} a mano: altri ${MB(m.pdf * DB)}. Senza, la scrittura a mano resta solo come testo riconosciuto, che può avere errori.</span></label>` : ''}
+      <p style="margin-top:14px"><b id="oneTot"></b></p>
+      <div class="row-end"><button type="button" class="btn ghost" data-close>Annulla</button><button class="btn primary">Continua</button></div></form>`,
+    { onClose: () => { if (!done) res(null); } });
+    const f = $('form', el);
+    const val = () => ({ small: f.small.checked, pdf: !!(f.pdf && f.pdf.checked) });
+    const tot = () => { const v = val(); $('#oneTot', el).textContent = `Totale stimato: circa ${MB(((v.small ? m.imgSmall : m.img) + (v.pdf ? m.pdf : 0) + m.files) * DB)}${m.files ? `, di cui ${MB(m.files * DB)} di file allegati` : ''}, più testi e disegni.`; };
+    f.addEventListener('change', tot); tot();
+    f.addEventListener('submit', e => { e.preventDefault(); done = true; const v = val(); closeOverlay(); res(v); });
+  });
 }
 const fmtDate = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 const EXT_TYPE = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', doc: 'application/msword', xls: 'application/vnd.ms-excel', txt: 'text/plain', csv: 'text/csv', zip: 'application/zip', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', mp4: 'video/mp4', msg: 'application/vnd.ms-outlook', eml: 'message/rfc822' };
@@ -385,11 +488,19 @@ export async function importOneNote() {
   } catch (e) { toast(e.message); return; }
   const plan = planFrom(nb);
   const nPages = plan.sections.reduce((n, s) => n + s.pages.length + s.groups.reduce((m, g) => m + g.pages.length, 0), 0);
+  const meter = progress('Importa da OneNote');
+  let weight;
+  try { weight = await measure(zip, plan.sections.flatMap(s => [...s.pages, ...s.groups.flatMap(g => g.pages)]), meter); }
+  catch (e) { closeOverlay(); toast('Non riesco a leggere il file: ' + (e.message || e)); return; }
+  if (meter.stop) { closeOverlay(); return; }
+  closeOverlay();
+  const pref = await askWeight(weight);
+  if (!pref) return;
   const opts = [{ label: `Nuovo diario «${plan.name}»`, value: 'new', icon: 'plus' }, ...notebooks().map(n => ({ label: `Dentro «${nodeTitle(n)}»`, hint: 'Le sezioni si aggiungono in fondo', value: n.id, icon: 'book' }))];
   const where = await choose('Importa da OneNote', opts, { text: `Blocco «${esc(plan.name)}»: ${plan.sections.length} ${plan.sections.length === 1 ? 'sezione' : 'sezioni'} e ${nPages} ${nPages === 1 ? 'pagina' : 'pagine'}. Tutto viene cifrato qui nel browser prima di essere salvato.${plan.locked ? ` <b>${plan.locked} sezioni protette da password</b> non sono nel file: sbloccale in OneNote e riesporta.` : ''}` });
   if (!where) return;
   const say = progress('Importa da OneNote');
-  const rep = { pages: 0, images: 0, files: 0, drawings: 0, pdf: 0, skipped: [] };
+  const rep = { bytes: 0, pages: 0, images: 0, files: 0, drawings: 0, pdf: 0, skipped: [] };
   try {
     // 1) Diario, sezioni, gruppi e pagine (vuote) in pochi invii.
     const ops = [];
@@ -428,8 +539,9 @@ export async function importOneNote() {
     const updates = [];
     let k = 0;
     for (const job of jobs) {
+      if (say.stop) { rep.stopped = jobs.length - k; break; }
       k++;
-      say(`Pagina ${k} di ${jobs.length}: ${job.page.name || ''}`);
+      say(`Pagina ${k} di ${jobs.length}: ${job.page.name || ''} · ${MB(rep.bytes)} salvati`);
       const xml = job.page.file ? await zip.text(job.page.file) : null;
       if (!xml) { rep.skipped.push(`${job.page.name}: contenuto mancante`); continue; }
       const doc = new DOMParser().parseFromString(xml, 'application/xml');
@@ -438,6 +550,7 @@ export async function importOneNote() {
       const putFile = async (name, bytes, type) => {
         if (bytes.length > MAX_ATT) { rep.skipped.push(`${job.page.name}: «${name}» supera 10 MB`); return null; }
         const id = await store.putBlob({ name, type }, bytes, job.id);
+        rep.bytes += bytes.length * DB;
         return { id, name, type, size: bytes.length };
       };
       const io = {
@@ -448,12 +561,13 @@ export async function importOneNote() {
             const fmt = (attr(el, 'format') || 'png').toLowerCase();
             let bytes = b64bytes(data.textContent), type = IMG_TYPE[fmt];
             if (!type) { rep.skipped.push(`${job.page.name}: immagine in formato ${fmt}`); return ''; }
-            if (fmt === 'bmp') { bytes = await toPng(bytes, type); type = 'image/png'; }
-            const a = await putFile(`immagine.${type === 'image/png' ? 'png' : fmt}`, bytes, type);
+            if (pref.small) ({ bytes, type } = await shrinkImage(bytes, type));
+            if (type === 'image/bmp') { bytes = await toPng(bytes, type); type = 'image/png'; }
+            const a = await putFile(`immagine.${type === 'image/webp' ? 'webp' : type === 'image/png' ? 'png' : fmt}`, bytes, type);
             if (!a) return '';
             rep.images++;
             return `<img data-znk="img/${a.id}" alt="${escA((attr(el, 'alt') || '').replace(/[[\]]/g, ''))}">`;
-          } catch (e) { rep.skipped.push(`${job.page.name}: un'immagine non importata`); return ''; }
+          } catch (e) { if (dbDown(e)) throw e; rep.skipped.push(`${job.page.name}: un'immagine non importata`); return ''; }
         },
         file: async el => {
           const name = attr(el, 'preferredName') || 'allegato';
@@ -484,13 +598,15 @@ export async function importOneNote() {
             const d = inkToDrawing(all);
             if (!d) return '';
             const id = await store.saveDrawing(uuid(), job.id, d);
-            rep.drawings++;
+            rep.drawings++; rep.bytes += (store.get(id) || {}).size || 0;
             return `<img data-znk="drawing/${id}" alt="disegno">`;
-          } catch (e) { rep.skipped.push(`${job.page.name}: disegno non convertito`); return ''; }
+          } catch (e) { if (dbDown(e)) throw e; rep.skipped.push(`${job.page.name}: disegno non convertito`); return ''; }
         },
       };
       const { html, title } = await pageHtml(doc, io);
-      const pdf = attr(doc.documentElement, 'znkPdf');
+      // Il PDF serve solo dove c'è scrittura a mano: i disegni sono già disegni.
+      const hand = [...doc.documentElement.getElementsByTagName('*')].some(x => x.localName === 'InkWord' || x.localName === 'InkParagraph' || x.hasAttribute('znkText'));
+      const pdf = pref.pdf && hand && attr(doc.documentElement, 'znkPdf');
       if (pdf) {
         const bytes = await zip.bytes(pdf);
         if (bytes) { const a = await putFile(`${title || job.page.name || 'pagina'} (originale OneNote).pdf`, bytes, 'application/pdf'); if (a) { atts.push(a); rep.pdf++; } }
@@ -506,7 +622,7 @@ export async function importOneNote() {
     if (updates.length) await store.putMany(updates.splice(0));
     closeOverlay();
     const sk = rep.skipped.length ? `<p class="muted" style="margin-top:10px">Non importato (${rep.skipped.length}):</p><ul class="muted" style="max-height:30vh;overflow:auto;font-size:.85em">${rep.skipped.slice(0, 200).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
-    sheet(`<h3>Importazione completata</h3><p>${rep.pages} pagine, ${rep.images} immagini, ${rep.files} file allegati, ${rep.drawings} disegni${rep.pdf ? `, ${rep.pdf} pagine con disegni anche in PDF` : ''}.</p>${sk}<p class="muted">Ora puoi eliminare il file .zip dal PC: non è cifrato.</p><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn primary" id="oneDone">Chiudi</button></div>`);
+    sheet(`<h3>${rep.stopped ? 'Importazione interrotta' : 'Importazione completata'}</h3><p>${rep.stopped ? `Mancano ${rep.stopped} pagine, create ma vuote: per ripartire da zero elimina il diario importato. ` : ''}Spazio usato nel database: circa ${MB(rep.bytes)}, più i testi.</p><p>${rep.pages} pagine, ${rep.images} immagini, ${rep.files} file allegati, ${rep.drawings} disegni${rep.pdf ? `, ${rep.pdf} pagine con disegni anche in PDF` : ''}.</p>${sk}<p class="muted">Ora puoi eliminare il file .zip dal PC: non è cifrato.</p><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn primary" id="oneDone">Chiudi</button></div>`);
     const b = $('#oneDone'); if (b) b.onclick = closeOverlay;
   } catch (e) {
     closeOverlay();

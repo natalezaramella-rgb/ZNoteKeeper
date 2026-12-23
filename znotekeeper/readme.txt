@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.25.3
+Stable tag: 3.26.0
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -199,6 +199,8 @@ Dalla 3.25.0 ogni persona compare una volta sola: nomi scritti con maiuscole o a
 Dalla 3.25.1 su PC le barre dei pulsanti non si sovrappongono più: in Progetti Elenco/Kanban sono due icone accanto al titolo, nelle Riunioni le scritte di «Termina» e «Invia report» spariscono quando lo spazio è poco, e le barre di formattazione vanno a capo invece di nascondere i pulsanti.
 
 Dalla 3.25.3, se il database del sito non accetta scritture (per esempio perché è pieno), l'app lo dice e si ferma, invece di sbloccarsi e ribloccarsi di continuo; il dispositivo resta ricordato.
+
+Dalla 3.26.0 l'importazione da OneNote pesa meno: le immagini vengono ridotte, i disegni a mano semplificati, e il PDF originale delle pagine scritte a mano è facoltativo. Prima di iniziare mostra il peso stimato, durante l'importazione lo spazio già usato, e si può interrompere. Vanno bene anche i file .zip già esportati; riesportando con il nuovo script, i disegni che sono note scritte a mano vengono trascritti in testo dal riconoscimento di Windows (sul PC, senza internet) e quelli incerti restano disegni.
 CRM › Contatti (e Aziende) mostra «possibili doppioni» quando ci sono persone con lo stesso nome anche a parole invertite o con la stessa email (aziende: stesso nome a parte S.r.l./S.p.A. o stessa P. IVA). «Controlla e unisci» le elenca: scegli il nome che resta e premi Unisci.
 Dal menu ⋯ di un contatto o di un'azienda: «Unisci con…». Unendo, riunioni, attività, azioni dei progetti, responsabili dei progetti, appuntamenti, opportunità e collegamenti alle aziende passano alla scheda che resta; i dati mancanti si completano, quelli diversi finiscono nelle note e il doppione va nel Cestino.
 
