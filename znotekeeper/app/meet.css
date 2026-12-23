@@ -470,3 +470,10 @@ button.pxfrom:hover{text-decoration:underline}
 /* 3.23.0 responsabile progetto */
 .pownrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 6px;font-size:13px}.pownlab{display:inline-flex;align-items:center;gap:4px;color:var(--muted)}.pown{display:inline-flex;align-items:center}.pownb{display:inline-flex;align-items:center;gap:6px;border:0;background:none;color:inherit;font:inherit;padding:0;cursor:pointer}.pownin{min-width:180px;flex:1 1 180px;max-width:320px;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--surface);color:var(--ink);font:inherit}.pownmini{margin-left:6px;flex:none}.gown{margin:0}
 .pownrow .mchip .rx{display:inline}
+/* 3.23.1: barra Riunioni su PC: pulsanti su una riga, titolo mai coperto; se lo spazio è poco resta l'icona */
+.mtopw{container-type:inline-size;flex:none}
+.mtop .apptitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mtop .grow{min-width:72px}
+.mtop>.btn,.mtop>.ib{flex:none;white-space:nowrap}
+@container (max-width:460px){.mtop [data-a=giro] .lbl{display:none}.mtop [data-a=giro]{padding-left:10px;padding-right:10px}}
+@container (max-width:340px){.mtop [data-a=new] .lbl{display:none}.mtop [data-a=new]{padding-left:10px;padding-right:10px}}
