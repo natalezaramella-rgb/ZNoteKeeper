@@ -278,8 +278,8 @@ export function renderSide(el) {
     el.innerHTML = `
       <div class="topbar">
         <div class="grow" style="padding-left:10px"><div class="apptitle">Riunioni</div></div>
-        <button class="btn ghost small" data-a="giro" title="Giro progetti: fai il punto sui progetti uno alla volta">${ic('proj', 'sm')}<span class="lbl">Giro progetti</span></button>
         <button class="ib" data-a="book" aria-label="Persone in rubrica" title="Persone in rubrica (nome, email, azienda)">${ic('users')}</button>
+        <button class="btn ghost small" data-a="giro" data-only="desk" title="Giro progetti: fai il punto sui progetti uno alla volta">${ic('proj', 'sm')}Giro progetti</button>
         <button class="btn primary small needs-net" data-a="new" data-only="desk">${ic('plus', 'sm')}Nuova</button>
         <button class="ib" data-a="lock" data-only="phone" aria-label="Blocca">${ic('lock')}</button>
         <button class="ib" data-only="desk" data-fold="list" aria-label="Nascondi l'elenco" title="Nascondi l'elenco (Ctrl+\\)">${ic('panel')}</button>
@@ -287,6 +287,7 @@ export function renderSide(el) {
       <label class="searchbox mfind">${ic('search', 'sm')}<input id="mFind" type="search" placeholder="Cerca in oggetto, persone, appunti, #tag" aria-label="Cerca nelle riunioni" autocomplete="off"></label>
       <div class="mtagbar" hidden></div>
       <div class="scroll mlist"></div>
+      <button class="fab gfab" data-a="giro" data-only="phone">${ic('proj')}Giro progetti</button>
       <button class="fab needs-net" data-a="new" data-only="phone">${ic('plus')}Nuova riunione</button>`;
     el.addEventListener('click', e => {
       const b = e.target.closest('[data-a]');

@@ -448,3 +448,6 @@ button.pxfrom:hover{text-decoration:underline}
 @media(max-width:600px){.gcard{width:150px}.gtop .lbl{display:none}.gsince{flex-basis:100%}.gbar .btn.ghost[data-g=later]{padding:0 10px}}
 @media(prefers-reduced-motion:reduce){.gprog i,.gmain{transition:none!important}}
 @media(max-width:600px){.gbar{flex-wrap:nowrap;gap:6px}.gbar .grow{display:none}.gbar .btn{padding:0 12px;font-size:14px}.gbar .gl{display:none}.gbar [data-g=next]{flex:1;justify-content:center}.gbar [data-g=later]{white-space:nowrap}}
+.fab.gfab{left:16px;right:auto;background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:0 10px 24px -10px rgba(0,0,0,.35)}
+@media(max-width:400px){.fab.gfab,.fab.gfab+.fab{padding:0 14px 0 12px;font-size:14px}}
+.app:not(.desk) .fab.gfab,.app.desk .fab.gfab{left:14px;right:auto}
