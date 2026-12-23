@@ -1083,7 +1083,7 @@ function updateDetail(p) {
   const box = $('#pNotes', el);
   const sig = ns.map(n => [n.id, n.d.k, n.d.t, n.d.done, n.d.by, (n.d.atts || []).length, openNote === n.id ? '1' : (n.d.md || '')].join('\u0001')).join('\u0002') + '|' + openNote + '|' + ro() + '|' + noteTab + '|' + (noteTab === 'todo' ? showClTasks() + projTasks(p.id).map(t => [t.id, t.completed, t.parent_id, t.d.title, t.d.notes, t.d.star, t.d.by, JSON.stringify(t.d.due || null)].join('\u0001')).join('\u0002') : '');
   const ae = document.activeElement;
-  const typing = ae && box.contains(ae) && ae.closest('input,textarea,select,[contenteditable=true]');
+  const typing = ae && box.contains(ae) && ae.type !== 'checkbox' && ae.closest('input,textarea,select,[contenteditable=true]');
   if (sig !== P.sig && !typing) {
     if (P.editor) { P.editor.flush(); P.editor = null; }
     P.sig = sig;

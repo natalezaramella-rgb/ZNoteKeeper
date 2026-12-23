@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.16.1
+Stable tag: 3.16.2
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -317,3 +317,5 @@ Versione 3.15.2: nei Progetti tolto il chip degli stati nascosti (es. «Archivia
 Versione 3.16.0: le attività create da Claude (attivita_crea e cose da fare del progetto) sono marcate «di Claude» e nella schermata Attività restano nascoste finché non si spunta «Attività di Claude» nella colonna di sinistra (scelta sincronizzata, predefinito spento); quando sono visibili hanno il chip «Claude». Le attività create da Claude prima della 3.16.0 vengono riconosciute una volta sola dall'ora di creazione nel registro degli accessi. Le note della linguetta Claude dei progetti non diventano attività. Le azioni delle riunioni assegnate a «Io» restano attività normali.
 
 Versione 3.16.1: il connettore Claude mette sempre le attività di un progetto nell'elenco «Progetti» con il riferimento al progetto (anche se Claude indica come elenco il nome del progetto) e non dà tag alle sotto-attività; attivita_aggiorna accetta «progetto». Nella linguetta Attività del progetto le attività di Claude sono nascoste con la casella «Mostra le attività di Claude» (predefinito spento) e hanno il chip «Claude». Riordino una tantum: gli elenchi con il nome di un progetto cedono le attività di Claude a «Progetti» e, se vuoti, vanno nel cestino; le sotto-attività di Claude perdono i tag.
+
+Versione 3.16.2: le attività collegate a un progetto create da Claude non hanno tag propri (valgono quelli del progetto), anche quelle già create; la casella «Mostra le attività di Claude» del progetto aggiorna subito l'elenco.

@@ -118,7 +118,7 @@ export async function markOldTasks() {
  * al progetto; se resta vuoto va nel cestino (si recupera). Le sotto-attività di Claude perdono i tag.
  */
 export async function tidyTasks() {
-  if (S.offline || app.readonly || !store.canWrite() || store.settings().claudeTasksTidy) return;
+  if (S.offline || app.readonly || !store.canWrite() || store.settings().claudeTasksTidy2) return;
   const norm = x => String(x || '').trim().toLowerCase();
   const projs = new Map();
   for (const p of store.all('project')) { const k = norm(p.d.title); if (k) projs.set(k, projs.has(k) ? null : p.id); }
@@ -140,10 +140,10 @@ export async function tidyTasks() {
   }
   for (const t of store.all('task')) {
     const p = store.get(t.parent_id);
-    if (t.d.by === 'claude' && p && p.kind === 'task' && (t.d.tags || []).length) { await store.update(t.id, d => { d.tags = []; }); untag++; }
+    if (t.d.by === 'claude' && ((p && p.kind === 'task') || t.d.proj) && (t.d.tags || []).length) { await store.update(t.id, d => { d.tags = []; }); untag++; }
   }
-  await store.update('settings', d => { d.claudeTasksTidy = true; });
-  if (moved || untag) toast(`Attività di Claude riordinate: ${moved} spostate in «Progetti»${trashed ? `, ${trashed} elenchi vuoti nel cestino` : ''}${untag ? `, tag tolti da ${untag} sotto-attività` : ''}.`);
+  await store.update('settings', d => { d.claudeTasksTidy2 = true; });
+  if (moved || untag) toast(`Attività di Claude riordinate: ${moved} spostate in «Progetti»${trashed ? `, ${trashed} elenchi vuoti nel cestino` : ''}${untag ? `, tag tolti da ${untag} attività` : ''}.`);
 }
 
 // ---------- Impostazioni › Claude ----------

@@ -331,7 +331,7 @@ class ZNK_Claude_Tools
                 'desc' => 'Elenca le attività (stile Google Tasks) con elenco, scadenza, stella, tag, note e sotto-attività.',
                 'props' => ['elenco' => $s('Nome o id dell\'elenco; vuoto = tutti.'), 'stato' => $s('Predefinito: aperte.', ['enum' => ['aperte', 'completate', 'tutte']]), 'entro' => $s($date . ': solo attività con scadenza fino a questo giorno (comprese le scadute).'), 'tag' => $s('Solo attività con questo tag.')]],
             'attivita_crea' => ['title' => 'Crea attività', 'sec' => 'tasks', 'rw' => 'w',
-                'desc' => 'Crea una nuova attività. Senza elenco va nel primo elenco dell\'utente. Per le attività di un progetto indica «progetto» (non «elenco»): vanno tutte nell\'elenco «Progetti» con il riferimento al progetto; non creare un elenco per progetto. Le sotto-attività non hanno tag propri (usano quelli dell\'attività principale).',
+                'desc' => 'Crea una nuova attività. Senza elenco va nel primo elenco dell\'utente. Per le attività di un progetto indica «progetto» (non «elenco»): vanno tutte nell\'elenco «Progetti» con il riferimento al progetto; non creare un elenco per progetto. Le attività di un progetto e le sotto-attività non hanno tag propri (valgono quelli del progetto o dell\'attività principale).',
                 'props' => ['titolo' => $s('Titolo dell\'attività.'), 'elenco' => $s('Nome o id dell\'elenco. Se il nome non esiste viene creato un nuovo elenco (non usarlo per i progetti).'), 'note' => $s('Dettagli.'), 'scadenza' => $s($date), 'ora' => $s('Ora HH:MM (solo con scadenza).'), 'stella' => ['type' => 'boolean', 'description' => 'Segna come importante.'], 'tag' => $tags, 'sotto_attivita_di' => $s('Id dell\'attività di cui questa è una sotto-attività.'), 'progetto' => $s('Collega l\'attività a questo progetto (nome o id): la vedrà anche nella linguetta Attività del progetto.')],
                 'req' => ['titolo']],
             'attivita_aggiorna' => ['title' => 'Aggiorna attività', 'sec' => 'tasks', 'rw' => 'w',
@@ -851,12 +851,14 @@ class ZNK_Claude_Tools
                 // Attività di un progetto: sempre nell'elenco «Progetti», con il riferimento al progetto.
                 $data->need('projects');
                 $d['proj'] = self::proj($a, $data)['id'];
+                $d['tags'] = [];
                 $parent = self::proj_list($data);
             } else {
                 $lp = self::list_or_proj(self::str($a, 'elenco', 120), $data);
                 $parent = $lp['list'];
                 if ($lp['proj']) {
                     $d['proj'] = $lp['proj'];
+                    $d['tags'] = [];
                 }
             }
         }
@@ -903,7 +905,7 @@ class ZNK_Claude_Tools
         $all0 = $data->all('tasks');
         $isSub = !empty($it['parent']) && isset($all0[$it['parent']]) && $all0[$it['parent']]['kind'] === 'task';
         if (array_key_exists('tag', $a)) {
-            $d->tags = $isSub ? [] : self::tags($a);
+            $d->tags = $isSub || !empty($d->proj) ? [] : self::tags($a);
             $touch = true;
         }
         if (array_key_exists('progetto', $a) && !$isSub) {
@@ -912,6 +914,7 @@ class ZNK_Claude_Tools
             } else {
                 $data->need('projects');
                 $d->proj = self::proj($a, $data)['id'];
+                $d->tags = [];
                 $plain['parent_id'] = self::proj_list($data);
                 $plain['sort'] = self::first_sort(self::children($all0, $plain['parent_id'], 'task'));
             }
