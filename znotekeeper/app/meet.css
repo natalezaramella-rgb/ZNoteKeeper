@@ -477,3 +477,11 @@ button.pxfrom:hover{text-decoration:underline}
 .mtop>.btn,.mtop>.ib{flex:none;white-space:nowrap}
 @container (max-width:460px){.mtop [data-a=giro] .lbl{display:none}.mtop [data-a=giro]{padding-left:10px;padding-right:10px}}
 @container (max-width:340px){.mtop [data-a=new] .lbl{display:none}.mtop [data-a=new]{padding-left:10px;padding-right:10px}}
+/* 3.24.1: barra in alto della riunione su PC stretti: via le scritte, poi «Solo appunti», mai pulsanti fuori schermo */
+.app.desk .pane-mdetail{container-type:inline-size}
+.pane-mdetail .mtop .mcrumb{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pane-mdetail .mtop>*{flex-shrink:0}
+.pane-mdetail .mtop>.grow{flex-shrink:1}
+@container (max-width:760px){.mtop [data-a=end] .lbl,.mtop [data-a=report] .lbl,.mtop #mGiro .lbl{display:none}.mtop [data-a=end],.mtop [data-a=report],.mtop #mGiro{padding-left:10px;padding-right:10px}}
+@container (max-width:520px){.mtop [data-a=focus]{display:none}}
+@container (max-width:640px){.app.desk .mside{width:260px}}

@@ -30,6 +30,7 @@ export const ICONS = {
   'sketch': '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M6.5 15c2.5-5 4.2-5 5.8-1.6s3.2 2.6 5.2-3.4"/>',
   'bell': '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
   'download': '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  'cols': '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.2 4.5v15M14.8 4.5v15"/>',
   'list': '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />',
   'ol': '<path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v5M3.8 14.2a1.4 1.4 0 0 1 2.5.9c0 1-2.5 2.2-2.5 3h2.6"/>',
   'todo': '<rect x="3.5" y="4" width="7" height="7" rx="2"/><path d="M5.2 7.6l1.4 1.4 2.4-2.6M14 7.5h7M3.5 14.5h7v6h-7zM14 17.5h7"/>',

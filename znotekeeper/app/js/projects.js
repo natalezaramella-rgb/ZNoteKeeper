@@ -253,7 +253,7 @@ export function renderSide(el) {
     el.innerHTML = `
       <div class="topbar">
         <div class="grow" style="padding-left:10px"><div class="apptitle">Progetti</div></div>
-        <span class="pvseg" role="group" aria-label="Vista"><button data-a="view" data-v="list">Elenco</button><button data-a="view" data-v="board">Kanban</button></span>
+        <span class="pvseg" role="group" aria-label="Vista"><button data-a="view" data-v="list" title="Elenco">${ic('list', 'sm')}<span class="lbl">Elenco</span></button><button data-a="view" data-v="board" title="Kanban">${ic('cols', 'sm')}<span class="lbl">Kanban</span></button></span>
         <button class="ib" data-a="giro" aria-label="Giro progetti" title="Giro progetti: fai il punto, uno alla volta, sui progetti che vedi">${ic('meet')}</button>
         <button class="ib needs-net" data-a="new" data-only="desk" aria-label="Nuovo progetto" title="Nuovo progetto">${ic('plus')}</button>
         <button class="ib" data-a="lock" data-only="phone" aria-label="Blocca">${ic('lock')}</button>

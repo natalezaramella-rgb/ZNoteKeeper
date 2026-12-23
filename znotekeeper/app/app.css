@@ -840,6 +840,16 @@ button.chip.tag:hover{filter:brightness(.96)}
 .app.desk .pane-pside .pvseg{background:var(--surface)}
 .pvseg button{padding:5px 10px;border-radius:8px;font-weight:700;font-size:12.5px;color:var(--muted);min-height:32px}
 .pvseg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+/* 3.24.1: su PC la colonna Progetti è stretta (340 px): Elenco/Kanban solo icona, il titolo non finisce più sotto */
+.pvseg button{display:inline-flex;align-items:center;gap:5px}
+.app:not(.desk) .pvseg button .i{display:none}
+.app.desk .pane-pside .pvseg button{padding:5px 8px}
+.app.desk .pane-pside .pvseg .lbl{display:none}
+.topbar .apptitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 3.24.1: su PC le barre di formattazione vanno a capo invece di nascondere i pulsanti (le barre di scorrimento sono nascoste) */
+.app.desk .etools{flex-wrap:wrap;overflow-x:visible}
+.app.desk .mbar{flex-wrap:wrap}
+.app.desk .mbar .etools{flex-wrap:wrap;overflow-x:visible}
 .ptop{display:flex;flex-direction:column;gap:8px;padding:2px 12px 8px;flex:none}
 .pfindrow{display:flex;gap:6px;align-items:center}
 .pfindrow .tfind{max-width:none;flex:1 1 auto;min-width:0;width:auto}
