@@ -296,12 +296,20 @@ export async function restore(id) {
   }
   await batch(ops);
 }
+/** Il sito accetta al massimo 500 operazioni per chiamata: gli elenchi lunghi (diari interi) vanno a blocchi, dal fondo
+ * dell'albero, così un'interruzione non lascia elementi senza il loro contenitore. */
+async function sendOps(ops) {
+  const results = [];
+  const list = [...ops].reverse();
+  for (let i = 0; i < list.length; i += 300) results.push(...(await api('POST', 'items/batch', { ops: list.slice(i, i + 300) })).results);
+  return { results };
+}
 export async function purge(id) {
   const list = [S.items.get(id), ...descendants(id)].filter(Boolean);
   const ops = list.map(x => ({ id: x.id, purge: true }));
   for (const x of list) S.items.delete(x.id);
   emit();
-  await api('POST', 'items/batch', { ops });
+  await sendOps(ops);
   await idbItems.delMany(list.map(x => x.id));
 }
 
@@ -364,7 +372,7 @@ export async function batch(ops, deletedAt) {
   if (!body.length) return;
   for (const b of body) pending.add(b.id);
   try {
-    const r = await api('POST', 'items/batch', { ops: body });
+    const r = await sendOps(body);
     const rows = [];
     for (const res of r.results) {
       const it = S.items.get(res.id);
