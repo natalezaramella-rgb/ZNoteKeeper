@@ -842,7 +842,10 @@ button.chip.tag:hover{filter:brightness(.96)}
 .pvseg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
 .ptop{display:flex;flex-direction:column;gap:8px;padding:2px 12px 8px;flex:none}
 .pfindrow{display:flex;gap:6px;align-items:center}
-.pfindrow .tfind{max-width:none;flex:1}
+.pfindrow .tfind{max-width:none;flex:1 1 auto;min-width:0;width:auto}
+.pfindrow .tfind input{min-width:0}
+.pfindrow>.ib{flex:none}
+.phidbtn.on{color:var(--accent)}
 .ptags{display:flex;gap:6px;flex-wrap:wrap}
 .ptags .chip{font-size:12.5px;padding:4px 9px}
 .chip.tag .n{opacity:.7;font-weight:500;margin-left:2px}

@@ -95,7 +95,12 @@ function optColor(f, v) {
 // Stati nascosti: per ogni campo scelta, le scelte i cui progetti non compaiono in elenco e Kanban (impostazione cifrata, vale su tutti i dispositivi).
 const hiddenOf = fid => { const h = (store.settings().projHide || {})[fid]; return Array.isArray(h) ? h : []; };
 /** Scelte nascoste e ancora esistenti; un filtro esplicito su quel campo le rende di nuovo visibili. */
-const hidNow = f => F.ff[f.id] ? [] : hiddenOf(f.id).filter(o => (f.opts || []).includes(o));
+const hidSet = f => hiddenOf(f.id).filter(o => (f.opts || []).includes(o));
+// «Mostra nascosti» (icona barrata accanto all'imbuto): scelta del dispositivo, non cambia gli stati nascosti.
+let showHid = false;
+try { showHid = localStorage.getItem('znk-pshowhid') === '1'; } catch (e) { /* */ }
+const hidNow = f => showHid || F.ff[f.id] ? [] : hidSet(f);
+const hidNames = () => [...new Set(choiceFields().flatMap(hidSet))];
 function shown(p) {
   for (const f of choiceFields()) { const h = hidNow(f); if (h.length && h.includes((p.d.f || {})[f.id] || '')) return false; }
   return true;
@@ -177,10 +182,7 @@ function activeHTML() {
     if (!n) continue;
     out.push(`<button class="chip on" data-a="unff" data-k="${esc(k)}">${esc(n)}: ${v === '__empty' ? '(vuoto)' : v === '__any' ? '(compilato)' : esc(v)} ${ic('close')}</button>`);
   }
-  const fl = out.length;
-  for (const f of choiceFields()) for (const o of hidNow(f))
-    out.push(`<button class="chip pst off" data-a="unhide" data-k="${esc(f.id)}" data-o="${esc(o)}" style="--st:${optColor(f, o)}" title="Mostra di nuovo i progetti «${esc(o)}»">${ic('eyeoff', 'sm')}${esc(o)} ${ic('close')}</button>`);
-  return out.length ? out.join('') + (fl ? '<button class="linkbtn" data-a="clear">Azzera</button>' : '') : '';
+  return out.length ? out.join('') + '<button class="linkbtn" data-a="clear">Azzera</button>' : '';
 }
 function filtersHTML() {
   const fs = fields();
@@ -216,7 +218,8 @@ export function renderSide(el) {
       </div>
       <div class="ptop">
         <div class="pfindrow"><label class="tfind">${ic('search', 'sm')}<input id="pFind" type="search" placeholder="Cerca nei progetti o #tag" aria-label="Cerca nei progetti" autocomplete="off"></label>
-          <button class="ib" data-a="ftoggle" aria-label="Filtri per campi" title="Filtri per campi">${ic('filter')}</button></div>
+          <button class="ib" data-a="ftoggle" aria-label="Filtri per campi" title="Filtri per campi">${ic('filter')}</button>
+          <button class="ib phidbtn" data-a="hidtoggle" hidden></button></div>
         <div class="pfilters"></div>
         <div class="pactive"></div>
         <div class="pcount"></div>
@@ -230,6 +233,14 @@ export function renderSide(el) {
   $$('.pvseg button', el).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === view)));
   const fi = $('#pFind', el);
   if (document.activeElement !== fi && fi.value !== F.q) fi.value = F.q;
+  const hn = hidNames(), hb = $('[data-a=hidtoggle]', el);
+  hb.hidden = !hn.length;
+  if (hn.length) {
+    const lab = hn.map(o => '«' + o + '»').join(', ');
+    const t = showHid ? `Progetti ${lab} visibili: tocca per nasconderli` : `Progetti ${lab} nascosti: tocca per vederli`;
+    const k = (showHid ? 'on' : 'off') + t;
+    if (hb._k !== k) { hb._k = k; hb.innerHTML = ic(showHid ? 'archive' : 'archiveoff'); hb.title = t; hb.setAttribute('aria-label', t); hb.setAttribute('aria-pressed', String(showHid)); hb.classList.toggle('on', showHid); }
+  }
   const nf = Object.values(F.ff).filter(Boolean).length;
   const tb = $('[data-a=ftoggle]', el);
   tb.classList.toggle('on', F.open || nf > 0);
@@ -251,7 +262,7 @@ export function renderSide(el) {
   const sc = body.scrollTop;
   body.innerHTML = !all.length ? `<div class="empty"><b>Nessun progetto</b>Crea il primo progetto con il pulsante +.<br><br><button class="btn primary needs-net" data-a="new">${ic('plus', 'sm')}Nuovo progetto</button></div>`
     : !vis.length ? (filtering() ? '<div class="empty"><b>Nessun progetto corrisponde</b>Prova un\'altra parola o togli qualche filtro.</div>'
-      : '<div class="empty"><b>Tutti i progetti sono in stati nascosti</b>Tocca uno stato qui sopra per mostrarlo di nuovo.</div>')
+      : '<div class="empty"><b>Tutti i progetti sono in stati nascosti</b>Tocca l\'icona barrata accanto all\'imbuto per vederli.</div>')
       : vis.map(rowHTML).join('');
   body.scrollTop = sc;
 }
@@ -298,6 +309,7 @@ function commonAction(b, el) {
     case 'fields': manageFields(); return true;
     case 'stshow': setHidden(b.dataset.k, b.dataset.o, b.getAttribute('aria-pressed') === 'true'); return true;
     case 'unhide': setHidden(b.dataset.k, b.dataset.o, false); return true;
+    case 'hidtoggle': showHid = !showHid; try { localStorage.setItem('znk-pshowhid', showHid ? '1' : '0'); } catch (e) { /* */ } app.render(); return true;
     case 'states': { const k = b.dataset.k || (laneField() || {}).id; if (k) manageStates(k); return true; }
     case 'lane-jump': { const ln = $(`.plane[data-lane="${CSS.escape(b.dataset.lane)}"]`, el); if (ln) ln.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' }); return true; }
   }

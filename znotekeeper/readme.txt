@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.15.1
+Stable tag: 3.15.2
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -311,3 +311,5 @@ descrizione mostra solo le prime righe con «Espandi» (si apre da sola quando c
 pop-up (testo, responsabili, data obiettivo; @nome e una data nel testo valgono ancora).
 
 Versione 3.15.1: nel Kanban dei progetti le schede non mostrano più i tag (si vedono aprendo il progetto).
+
+Versione 3.15.2: nei Progetti tolto il chip degli stati nascosti (es. «Archiviato ✕») sotto la ricerca; al suo posto un'icona archivio barrata accanto all'imbuto: toccandola si tolgono la barra e i progetti negli stati nascosti diventano visibili, in Elenco e in Kanban; un altro tocco li nasconde di nuovo (scelta del dispositivo).
