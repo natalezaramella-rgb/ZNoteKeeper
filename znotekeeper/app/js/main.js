@@ -182,19 +182,30 @@ async function boot() {
   showLock();
 }
 
+// Il sito rifiuta più volte di fila la sessione appena aperta: dopo il secondo rifiuto ci si ferma con un messaggio,
+// invece di riaprire e ribloccare all'infinito su un dispositivo ricordato.
+let enterAt = 0;
+let refused = 0;
 function showLock() {
   $('#nav').hidden = true;
-  renderLock($('#screens'), { me, offline: S.offline, onUnlocked: enter });
+  const stop = refused >= 2;
+  renderLock($('#screens'), { me, offline: S.offline, onUnlocked: enter, auto: !stop,
+    notice: stop ? 'Il sito non conserva la sessione appena aperta: può essere un problema del database del sito (per esempio pieno). Le note non sono state toccate. Riprova più tardi.' : '' });
 }
 
 async function enter({ readonly, fresh }) {
+  const space = S.space;
+  enterAt = Date.now();
   app.readonly = !!readonly;
   if (readonly) store.setOffline(true);
   $('#screens').innerHTML = '<div class="boot"><div class="logo">ZN</div><p>Apro le note…</p></div>';
   await store.loadCache();
   if (!readonly) {
-    try { await store.sync(); } catch (e) { toast(e.message); }
-    if (fresh || !store.all('section').length && !store.all('list').length && !store.get('settings')) await createDefaults();
+    let synced = false;
+    try { synced = await store.sync(); } catch (e) { toast(e.message); }
+    if (S.space !== space) return; // ribloccata durante l'apertura: niente migrazioni né dati iniziali
+    if (synced) refused = 0;
+    if (fresh || synced && !store.all('section').length && !store.all('list').length && !store.get('settings')) await createDefaults();
     // 1.7.0: un solo albero taccuino › sezione › gruppo › pagina › nota (prima: gruppo di sezioni › sezione).
     try { await migrateTree(); } catch (e) { console.warn('migrazione del taccuino', e); }
     // 3.0.0: la rubrica delle Riunioni diventa contatti e aziende cifrati (rubrica unica con il CRM).
@@ -369,6 +380,7 @@ app.zrelock = async (ask = false) => {
 
 app.lock = async (expired = false, { auto = false } = {}) => {
   if (!S.space) return;
+  refused = expired && Date.now() - enterAt < 20000 ? refused + 1 : 0;
   if (!expired && !auto && vault.dirty() && !await confirmDialog('Secret non salvato', 'Stai modificando una voce di «I miei secrets»: bloccando perdi le modifiche.', { ok: 'Blocca comunque', danger: true })) return;
   if (!expired && !auto && secrets.dirty() && !await confirmDialog('Segreti non salvati', 'Nel «Foglio segreto» ci sono modifiche non salvate: bloccando le perdi.', { ok: 'Blocca comunque', danger: true })) return;
   // «Blocca» scelto a mano su un dispositivo ricordato: lo dimentica, altrimenti si riaprirebbe da solo.

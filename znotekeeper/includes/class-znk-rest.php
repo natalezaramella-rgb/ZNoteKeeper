@@ -38,7 +38,11 @@ class ZNK_REST
                     if (!empty($ctx['device']->scope)) {
                         return self::err('znk_scope', 'Questo collegamento vale solo per il widget o per l\'estensione.', 403);
                     }
-                    return call_user_func($cb, $req, $ctx);
+                    try {
+                        return call_user_func($cb, $req, $ctx);
+                    } catch (ZNK_Write_Exception $e) {
+                        return self::err('znk_db_write', 'Il database del sito non accetta scritture (forse è pieno): controlla lo spazio nel pannello dell\'hosting. Le note non sono state toccate.', 503);
+                    }
                 }
                 return call_user_func($cb, $req, null);
             },

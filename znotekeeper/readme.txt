@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.25.2
+Stable tag: 3.25.3
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -197,6 +197,8 @@ Dal menu ⋯ di un diario: «Condividi con un link…». Chi ha il link apre il 
 Dalla 3.25.0 ogni persona compare una volta sola: nomi scritti con maiuscole o accenti diversi («ludovica rossi» e «Ludovica Rossi») diventano da soli il nome della rubrica in riunioni, attività, azioni e progetti.
 
 Dalla 3.25.1 su PC le barre dei pulsanti non si sovrappongono più: in Progetti Elenco/Kanban sono due icone accanto al titolo, nelle Riunioni le scritte di «Termina» e «Invia report» spariscono quando lo spazio è poco, e le barre di formattazione vanno a capo invece di nascondere i pulsanti.
+
+Dalla 3.25.3, se il database del sito non accetta scritture (per esempio perché è pieno), l'app lo dice e si ferma, invece di sbloccarsi e ribloccarsi di continuo; il dispositivo resta ricordato.
 CRM › Contatti (e Aziende) mostra «possibili doppioni» quando ci sono persone con lo stesso nome anche a parole invertite o con la stessa email (aziende: stesso nome a parte S.r.l./S.p.A. o stessa P. IVA). «Controlla e unisci» le elenca: scegli il nome che resta e premi Unisci.
 Dal menu ⋯ di un contatto o di un'azienda: «Unisci con…». Unendo, riunioni, attività, azioni dei progetti, responsabili dei progetti, appuntamenti, opportunità e collegamenti alle aziende passano alla scheda che resta; i dati mancanti si completano, quelli diversi finiscono nelle note e il doppione va nel Cestino.
 
