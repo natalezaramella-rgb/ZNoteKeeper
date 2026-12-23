@@ -13,6 +13,8 @@ require_once __DIR__ . '/includes/class-znk-mfa.php';
 ZNK_Mfa::drop();
 require_once __DIR__ . '/includes/class-znk-claude.php';
 ZNK_Claude::drop();
+require_once __DIR__ . '/includes/class-znk-share.php';
+ZNK_Share::drop();
 foreach (['znk_db_version', 'znk_site_secret', 'znk_mail', 'znk_mail_auth_check', 'znk_mail_rate', 'znk_mail_last_check', 'znk_mail_log', 'znk_vapid', 'znk_rewrite_version', 'znk_gtasks', 'znk_glogin', 'znk_glogin_req'] as $o) {
     delete_option($o);
 }

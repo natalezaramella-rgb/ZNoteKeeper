@@ -27,6 +27,7 @@ import * as claude from './claude.js';
 import * as crm from './crm.js';
 import * as people from './people.js';
 import * as crmShared from './crm-shared.js';
+import * as nbshare from './nbshare.js';
 
 const root = document.getElementById('app');
 const mq = matchMedia('(min-width: 900px)');
@@ -208,6 +209,8 @@ async function enter({ readonly, fresh }) {
     try { crmSales.syncAllNextTasks(); } catch (e) { console.warn('prossimi passi CRM', e); }
     importInbox().catch(e => console.warn(e));
     if (crm.enabled()) crmShared.init().catch(e => console.warn('CRM', e));
+    // 3.24.0: diari condivisi con un link.
+    nbshare.init(); setTimeout(() => nbshare.syncAll().catch(() => {}), 3000);
     if (store.zOpen()) vault.ensureKeys().catch(e => console.warn('chiavi secrets', e));
   }
   started = true;
@@ -256,6 +259,7 @@ function startPolling() {
       if (ok && app.R && app.R.view === 'vault' && store.zOpen()) vault.refresh();
       if (ok && app.readonly) { app.readonly = false; toast('Di nuovo online: puoi modificare le note.'); }
       if (ok) gtasks.tick();
+      if (ok) nbshare.syncAll();
       if (ok && crm.enabled()) { if (crmShared.ready()) crmShared.pull().catch(() => {}); else crmShared.init().catch(() => {}); }
     } catch (e) { /* */ }
   }, 25000);

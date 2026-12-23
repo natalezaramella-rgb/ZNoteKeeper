@@ -458,8 +458,9 @@ export async function blobBytes(id) {
   const raw = await fetchRaw(id);
   return decBlob(id, raw);
 }
-export async function putBlob(meta, bytes, parentId) {
-  const id = uuid();
+export async function putBlob(meta, bytes, parentId) { return putBlobAs(uuid(), meta, bytes, parentId); }
+/** Come putBlob, con un id già scelto (immagini arrivate dal diario condiviso). */
+export async function putBlobAs(id, meta, bytes, parentId) {
   if (zParent(parentId) && !S.zk) throw new Error('La sezione protetta è bloccata: sbloccala per allegare.');
   const raw = await encBlob(id, meta, bytes, zParent(parentId) ? S.zk : null);
   const it = { id, kind: 'blob', parent_id: parentId, sort: 0, d: { lazy: true, name: meta.name, type: meta.type, size: bytes.length }, rev: 0, lazy: true, created_at: new Date().toISOString() };

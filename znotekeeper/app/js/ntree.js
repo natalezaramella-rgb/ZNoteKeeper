@@ -5,6 +5,7 @@ import * as store from './store.js';
 import { S } from './store.js';
 import { app } from './ctx.js';
 import { TK, title, notebooks, treeKids, levelOf, placement, isAnc, ancestors, nextSortIn } from './struct.js';
+import * as nbshare from './nbshare.js';
 import { secColor, newPage, allTags, trashItems, colorPicker, bindColors, inboxBanner, cancelRecovery } from './notes.js';
 
 export const LV = {
@@ -50,7 +51,7 @@ function rowHTML(it, d) {
   const cnt = lv === 'section' || lv === 'group' ? pageCount(it.id) : lv === 'notebook' ? treeKids(it.id).length : kids;
   const sel = selId() === it.id;
   const nat = NAT[lv] && lv !== 'note' ? NAT[lv] : null;
-  const extra = (it.d.inbox ? ic('mail', 'sm mk') : '') + (it.d.mail ? ic('mail', 'sm mk') : '') + (it.d.fav ? `<span class="mk fav">${ic('star', 'sm')}</span>` : '');
+  const extra = (lv === 'notebook' && nbshare.isShared(it.id) ? `<span class="mk" title="Condiviso con un link">${ic('link', 'sm')}</span>` : '') + (it.d.inbox ? ic('mail', 'sm mk') : '') + (it.d.mail ? ic('mail', 'sm mk') : '') + (it.d.fav ? `<span class="mk fav">${ic('star', 'sm')}</span>` : '');
   return `<div class="nt-row lv-${lv}" role="treeitem" tabindex="${sel ? 0 : -1}" data-id="${it.id}" aria-level="${d + 1}" ${kids ? `aria-expanded="${!!q || isOpen(it.id)}"` : ''} aria-selected="${sel}" style="--d:${d};--sc:${colorOf(it)}">
     <button type="button" class="tw ${kids ? '' : 'none'}" data-a="tw" tabindex="-1" aria-label="${isOpen(it.id) ? 'Comprimi' : 'Espandi'}">${ic('chev')}</button>
     <span class="nic" title="${LV[lv].n}">${ic(LV[lv].ic)}</span>
@@ -246,6 +247,7 @@ export async function nodeMenu(id) {
   if (lv === 'page' || lv === 'note') opts.push({ label: it.d.fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti', value: 'fav', icon: 'star', disabled: ro });
   opts.push({ label: lv === 'section' ? 'Rinomina e colore' : 'Rinomina', hint: app.desk ? 'F2' : '', value: 'ren', icon: 'pen', disabled: ro });
   if (lv !== 'notebook') opts.push({ label: 'Sposta in…', value: 'move', icon: 'move', disabled: ro });
+  if (lv === 'notebook') opts.push({ label: nbshare.isShared(id) ? 'Condiviso con un link…' : 'Condividi con un link…', value: 'share', icon: 'link', disabled: ro });
   opts.push({ label: 'Sposta su', hint: app.desk ? 'Alt+↑' : '', value: 'up', icon: 'up', disabled: ro || i <= 0 });
   opts.push({ label: 'Sposta giù', hint: app.desk ? 'Alt+↓' : '', value: 'down', icon: 'down', disabled: ro || i >= list.length - 1 });
   if (lv === 'note') opts.push({ label: 'Trasforma in pagina', value: 'topage', icon: 'page', disabled: ro });
@@ -270,6 +272,7 @@ export async function nodeMenu(id) {
     if (r && r.value) store.update(id, d => { d.title = r.value; });
     return;
   }
+  if (a === 'share') return nbshare.openDialog(id);
   if (a === 'move') return moveDialog(id);
   if (a === 'up' || a === 'down') return nudge(id, a === 'up' ? -1 : 1);
   if (a === 'topage') { const c = ancestors(it).reverse().find(x => x.kind === 'group' || x.kind === 'section'); if (c) doMove(id, placement(id, c.id, 'in')); return; }

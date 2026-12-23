@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.23.1
+Stable tag: 3.24.0
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -184,6 +184,13 @@ Versione 2.0.0 («I miei secrets»):
 - immagini, allegati e disegni del Foglio segreto e dei Secrets clienti ricevono anche la cifratura della
   password dei segreti (quelli già presenti vengono richiusi al primo sblocco);
 - estensione Chrome 2.0.0: la ricerca trova anche note e tag.
+
+== Diario condiviso con un link ==
+
+Dal menu ⋯ di un diario: «Condividi con un link…». Chi ha il link apre il diario su /znotekeeper/condiviso/ senza account.
+* Due link: sola lettura e, se attivato, lettura e scrittura (spegnendolo il link di modifica smette subito di funzionare). «Cambia link» invalida quelli mandati; «Smetti di condividere» cancella la copia dal sito.
+* L'app del proprietario ricopia il diario cifrato con una chiave casuale che sta solo nel frammento # del link: il sito conserva testo cifrato e le impronte dei gettoni.
+* Le modifiche degli ospiti (testo, titoli, nuove pagine, sezioni e gruppi, immagini incollate) arrivano nel diario alla prima sincronizzazione dell'app del proprietario; ciò che eliminano finisce nel suo Cestino.
 
 == Disinstallazione ==
 
