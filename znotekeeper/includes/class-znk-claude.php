@@ -47,7 +47,9 @@ class ZNK_Claude
         if (get_option('znk_claude_db') !== self::DBV) {
             self::install();
         }
-        add_action('init', [__CLASS__, 'well_known'], 0);
+        // I propri indirizzi prima di ogni altro plugin; la radice, condivisa, solo se nessun altro risponde.
+        add_action('init', [__CLASS__, 'well_known_own'], PHP_INT_MIN);
+        add_action('init', [__CLASS__, 'well_known_root'], 0);
         add_action('rest_api_init', [__CLASS__, 'routes']);
         // Le notifiche MCP vogliono «202 senza corpo».
         add_filter('rest_pre_serve_request', function ($served, $result, $req) {
@@ -145,9 +147,13 @@ class ZNK_Claude
 
     // ===================== Indirizzi =====================
 
+    /**
+     * Identità del server di accesso, con percorso proprio (RFC 8414, 3.1). Non la radice del sito:
+     * lì può rispondere un altro connettore (WP MCP) e Claude finirebbe sui suoi indirizzi.
+     */
     public static function issuer()
     {
-        return untrailingslashit(home_url());
+        return untrailingslashit(rest_url(ZNK_REST::NS));
     }
 
     public static function mcp_url()
@@ -188,23 +194,42 @@ class ZNK_Claude
         ];
     }
 
-    /** /.well-known/… alla radice del sito (RFC 8414 e RFC 9728). */
-    public static function well_known()
+    /** Percorso richiesto se è un /.well-known/ di OAuth, altrimenti ''. */
+    private static function well_known_path()
     {
         $uri = isset($_SERVER['REQUEST_URI']) ? (string) wp_unslash($_SERVER['REQUEST_URI']) : '';
-        if (strpos($uri, '/.well-known/oauth-') === false) {
+        $path = untrailingslashit((string) wp_parse_url($uri, PHP_URL_PATH));
+        return strpos($path, '/.well-known/') === 0 ? $path : '';
+    }
+
+    /** /.well-known/<documento>/<percorso di ZNoteKeeper> (RFC 8414 e RFC 9728): solo i nostri percorsi. */
+    public static function well_known_own()
+    {
+        $path = self::well_known_path();
+        if ($path === '' || !preg_match('#^/\.well-known/(oauth-authorization-server|openid-configuration|oauth-protected-resource)(/.+)$#', $path, $m)) {
             return;
         }
-        $path = (string) wp_parse_url($uri, PHP_URL_PATH);
-        $doc = null;
-        if (strpos($path, '/.well-known/oauth-authorization-server') === 0) {
-            $doc = self::as_metadata();
-        } elseif (strpos($path, '/.well-known/oauth-protected-resource') === 0) {
-            $doc = self::pr_metadata();
-        }
-        if ($doc === null) {
+        $iss = (string) wp_parse_url(self::issuer(), PHP_URL_PATH);
+        $mcp = (string) wp_parse_url(self::mcp_url(), PHP_URL_PATH);
+        if ($m[2] !== $iss && $m[2] !== $mcp) {
             return;
         }
+        self::send_doc($m[1] === 'oauth-protected-resource' ? self::pr_metadata() : self::as_metadata());
+    }
+
+    /** Documenti alla radice del sito, per i client che cercano solo lì. */
+    public static function well_known_root()
+    {
+        $path = self::well_known_path();
+        if ($path === '/.well-known/oauth-authorization-server') {
+            self::send_doc(['issuer' => untrailingslashit(home_url())] + self::as_metadata());
+        } elseif ($path === '/.well-known/oauth-protected-resource') {
+            self::send_doc(self::pr_metadata());
+        }
+    }
+
+    private static function send_doc(array $doc)
+    {
         status_header(200);
         nocache_headers();
         header('Content-Type: application/json; charset=utf-8');
@@ -223,13 +248,17 @@ class ZNK_Claude
         };
         $pub('/oauth/metadata', 'GET', 'r_as_metadata');
         $pub('/oauth/resource', 'GET', 'r_pr_metadata');
+        // Alcuni client accodano /.well-known/ all'issuer invece di metterlo davanti al percorso.
+        $pub('/\.well-known/(?:oauth-authorization-server|openid-configuration)', 'GET', 'r_as_metadata');
         $pub('/oauth/register', 'POST', 'register');
         $pub('/oauth/authorize', 'GET', 'authorize');
         $pub('/oauth/token', 'POST', 'token');
         register_rest_route($ns, '/mcp', ['methods' => 'GET, POST, DELETE', 'callback' => ['ZNK_Claude_Tools', 'serve'], 'permission_callback' => '__return_true']);
+        ZNK_Claude_Files::routes();
         // Dall'app web sbloccata.
         foreach ([
             ['/claude', 'GET', 'app_info'],
+            ['/claude/made', 'GET', 'app_made'],
             ['/claude/request', 'GET', 'app_request'],
             ['/claude/approve', 'POST', 'app_approve'],
             ['/claude/deny', 'POST', 'app_deny'],
@@ -539,14 +568,31 @@ class ZNK_Claude
 
     // ---------- Token ----------
 
+    /**
+     * Emette i token. Se il database non scrive (es. quota piena) risponde 503 e lascia validi quelli vecchi:
+     * consegnare token mai salvati farebbe perdere il collegamento.
+     */
     private static function issue($grant_id, $raw)
     {
         global $wpdb;
         $at = ZNK_Secret::token(32);
         $rt = ZNK_Secret::token(32);
         $tk = self::t('ctokens');
-        $wpdb->insert($tk, ['grant_id' => $grant_id, 'kind' => 'a', 'hash' => ZNK_Secret::hash($at), 'exp' => gmdate('Y-m-d H:i:s', time() + self::AT_TTL), 'wk' => ZNK_Secret::encrypt($raw, self::wrap_key($at))]);
-        $wpdb->insert($tk, ['grant_id' => $grant_id, 'kind' => 'r', 'hash' => ZNK_Secret::hash($rt), 'exp' => gmdate('Y-m-d H:i:s', time() + self::RT_TTL), 'wk' => ZNK_Secret::encrypt($raw, self::wrap_key($rt))]);
+        $ids = [];
+        foreach ([['a', $at, self::AT_TTL], ['r', $rt, self::RT_TTL]] as $n) {
+            $ok = $wpdb->insert($tk, ['grant_id' => $grant_id, 'kind' => $n[0], 'hash' => ZNK_Secret::hash($n[1]), 'exp' => gmdate('Y-m-d H:i:s', time() + $n[2]), 'wk' => ZNK_Secret::encrypt($raw, self::wrap_key($n[1]))]);
+            if (!$ok) {
+                foreach ($ids as $id) {
+                    $wpdb->delete($tk, ['id' => $id]);
+                }
+                return self::oerr('temporarily_unavailable', 'Il sito non riesce a salvare: riprova più tardi.', 503);
+            }
+            $ids[] = (int) $wpdb->insert_id;
+        }
+        // Rotazione: i token di rinnovo precedenti valgono ancora due minuti (se la risposta si perde), poi spariscono.
+        $soon = gmdate('Y-m-d H:i:s', time() + self::RT_GRACE);
+        $wpdb->query($wpdb->prepare("UPDATE $tk SET exp = %s WHERE grant_id = %d AND kind = 'r' AND id < %d AND exp > %s", $soon, $grant_id, $ids[1], $soon));
+        $wpdb->query($wpdb->prepare("DELETE FROM $tk WHERE exp < %s", ZNK_DB::now()));
         $r = new WP_REST_Response(['access_token' => $at, 'token_type' => 'Bearer', 'expires_in' => self::AT_TTL, 'refresh_token' => $rt, 'scope' => self::SCOPE], 200);
         $r->header('Cache-Control', 'no-store');
         $r->header('Pragma', 'no-cache');
@@ -593,10 +639,6 @@ class ZNK_Claude
             if ($raw === false || strlen($raw) !== 32) {
                 return self::oerr('invalid_grant', 'Token di rinnovo non valido: ricollega ZNoteKeeper.');
             }
-            // Rotazione: il vecchio token di rinnovo vale ancora due minuti (se la risposta si perde), poi sparisce.
-            $soon = gmdate('Y-m-d H:i:s', time() + self::RT_GRACE);
-            $wpdb->query($wpdb->prepare("UPDATE $tk SET exp = %s WHERE grant_id = %d AND kind = 'r' AND exp > %s", $soon, $g->id, $soon));
-            $wpdb->query($wpdb->prepare("DELETE FROM $tk WHERE exp < %s", ZNK_DB::now()));
             return self::issue((int) $g->id, $raw);
         }
         return self::oerr('unsupported_grant_type', 'grant_type non supportato.');
@@ -651,6 +693,69 @@ class ZNK_Claude
         return ['grant' => $g, 'user' => $user, 'perms' => self::clean_perms(json_decode((string) $g->perms, true)), 'key' => $raw];
     }
 
+    // ---------- Biglietti per i file (3.27.0) ----------
+
+    /**
+     * Gettone temporaneo per inviare ('u') o scaricare ('d') un allegato. Come i token: nel database solo
+     * l'impronta; chiave dello spazio e destinazione sono chiuse con il gettone.
+     */
+    public static function ticket($kind, ZNK_Claude_Data $data, array $p, $ttl)
+    {
+        global $wpdb;
+        self::prune();
+        $tok = ZNK_Secret::token(32);
+        $ok = $wpdb->insert(self::t('ctokens'), [
+            'grant_id' => $data->grant,
+            'kind' => $kind,
+            'hash' => ZNK_Secret::hash($tok),
+            'exp' => gmdate('Y-m-d H:i:s', time() + $ttl),
+            'wk' => ZNK_Secret::encrypt(wp_json_encode(['k' => base64_encode($data->raw_key()), 'p' => $p]), self::wrap_key($tok)),
+        ]);
+        if (!$ok) {
+            throw new ZNK_Claude_Err('Il database del sito non accetta scritture (forse è pieno): riprova più tardi.');
+        }
+        return $tok;
+    }
+
+    /** Biglietto valido, con i permessi ATTUALI del collegamento; null se scaduto, usato o scollegato. */
+    public static function ticket_open($kind, $tok)
+    {
+        global $wpdb;
+        if (!preg_match('/^[A-Za-z0-9_-]{40,64}$/', $tok)) {
+            return null;
+        }
+        $t = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::t('ctokens') . ' WHERE hash = %s AND kind = %s AND exp >= %s', ZNK_Secret::hash($tok), $kind, ZNK_DB::now()));
+        $g = $t ? $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::t('cgrants') . " WHERE id = %d AND state = 'on'", $t->grant_id)) : null;
+        $user = $g ? ZNK_Users::get($g->user_id) : null;
+        if (!$user || !(int) $user->enabled || !get_userdata($g->user_id)) {
+            return null;
+        }
+        $v = json_decode((string) ZNK_Secret::decrypt($t->wk, self::wrap_key($tok)), true);
+        $raw = is_array($v) && isset($v['k'], $v['p']) ? base64_decode($v['k'], true) : false;
+        if ($raw === false || strlen($raw) !== 32) {
+            return null;
+        }
+        return ['row' => (int) $t->id, 'p' => $v['p'], 'data' => new ZNK_Claude_Data($g->user_id, $raw, self::clean_perms(json_decode((string) $g->perms, true)))];
+    }
+
+    public static function ticket_claim($row)
+    {
+        global $wpdb;
+        return (bool) $wpdb->query($wpdb->prepare('UPDATE ' . self::t('ctokens') . " SET kind = 'x' WHERE id = %d AND kind = 'u'", $row));
+    }
+
+    public static function ticket_release($row)
+    {
+        global $wpdb;
+        $wpdb->query($wpdb->prepare('UPDATE ' . self::t('ctokens') . " SET kind = 'u' WHERE id = %d AND kind = 'x'", $row));
+    }
+
+    public static function ticket_drop($row)
+    {
+        global $wpdb;
+        $wpdb->delete(self::t('ctokens'), ['id' => $row]);
+    }
+
     public static function log($ctx, $tool, $rw, $ok)
     {
         global $wpdb;
@@ -698,6 +803,27 @@ class ZNK_Claude
             $log[] = ['at' => $l->at . 'Z', 'tool' => $l->tool, 'rw' => $l->rw, 'ok' => (int) $l->ok === 1, 'grant' => isset($names[(int) $l->grant_id]) ? $names[(int) $l->grant_id] : ''];
         }
         return ['url' => self::mcp_url(), 'grants' => $grants, 'log' => $log, 'tools' => ZNK_Claude_Tools::labels()];
+    }
+
+    /**
+     * 3.16.0: attività create da Claude prima che il server le marcasse (d.by = 'claude').
+     * Il contenuto è cifrato: si riconoscono dall'ora di creazione, che cade nei secondi di una
+     * chiamata riuscita di attivita_crea o progetto_salva (il registro tiene le ultime 1000).
+     */
+    public static function app_made($req, $ctx)
+    {
+        global $wpdb;
+        $uid = (int) $ctx['user']->user_id;
+        $it = ZNK_DB::t('items');
+        $lg = self::t('clog');
+        $ids = $wpdb->get_col($wpdb->prepare(
+            "SELECT DISTINCT i.id FROM $it i JOIN $lg l ON l.user_id = i.user_id
+             WHERE i.user_id = %d AND i.kind = 'task' AND i.deleted_at IS NULL AND l.ok = 1 AND l.rw = 'w'
+               AND l.tool IN ('attivita_crea', 'progetto_salva')
+               AND i.created_at BETWEEN DATE_SUB(l.at, INTERVAL 20 SECOND) AND l.at",
+            $uid
+        ));
+        return ['ids' => array_values(array_map('strval', $ids))];
     }
 
     private static function own($id, $ctx)

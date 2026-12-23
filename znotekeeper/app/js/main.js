@@ -14,6 +14,7 @@ import { migrate as migrateTree } from './struct.js';
 import * as tasks from './tasks.js';
 import * as projects from './projects.js';
 import * as meet from './meet.js';
+import * as crmSales from './crm-sales.js';
 import * as search from './search.js';
 import * as settings from './settings.js';
 import * as access from './access.js';
@@ -26,6 +27,7 @@ import * as claude from './claude.js';
 import * as crm from './crm.js';
 import * as people from './people.js';
 import * as crmShared from './crm-shared.js';
+import * as nbshare from './nbshare.js';
 
 const root = document.getElementById('app');
 const mq = matchMedia('(min-width: 900px)');
@@ -180,25 +182,48 @@ async function boot() {
   showLock();
 }
 
+// Il sito rifiuta più volte di fila la sessione appena aperta: dopo il secondo rifiuto ci si ferma con un messaggio,
+// invece di riaprire e ribloccare all'infinito su un dispositivo ricordato.
+let enterAt = 0;
+let refused = 0;
 function showLock() {
   $('#nav').hidden = true;
-  renderLock($('#screens'), { me, offline: S.offline, onUnlocked: enter });
+  const stop = refused >= 2;
+  renderLock($('#screens'), { me, offline: S.offline, onUnlocked: enter, auto: !stop,
+    notice: stop ? 'Il sito non conserva la sessione appena aperta: può essere un problema del database del sito (per esempio pieno). Le note non sono state toccate. Riprova più tardi.' : '' });
 }
 
 async function enter({ readonly, fresh }) {
+  const space = S.space;
+  enterAt = Date.now();
   app.readonly = !!readonly;
   if (readonly) store.setOffline(true);
   $('#screens').innerHTML = '<div class="boot"><div class="logo">ZN</div><p>Apro le note…</p></div>';
   await store.loadCache();
   if (!readonly) {
-    try { await store.sync(); } catch (e) { toast(e.message); }
-    if (fresh || !store.all('section').length && !store.all('list').length && !store.get('settings')) await createDefaults();
+    let synced = false;
+    try { synced = await store.sync(); } catch (e) { toast(e.message); }
+    if (S.space !== space) return; // ribloccata durante l'apertura: niente migrazioni né dati iniziali
+    if (synced) refused = 0;
+    if (fresh || synced && !store.all('section').length && !store.all('list').length && !store.get('settings')) await createDefaults();
     // 1.7.0: un solo albero taccuino › sezione › gruppo › pagina › nota (prima: gruppo di sezioni › sezione).
     try { await migrateTree(); } catch (e) { console.warn('migrazione del taccuino', e); }
     // 3.0.0: la rubrica delle Riunioni diventa contatti e aziende cifrati (rubrica unica con il CRM).
     try { await people.migrate(); } catch (e) { console.warn('migrazione della rubrica', e); }
+    // 3.17.0: le aziende nate dalle Riunioni diventano «Rubrica (altro)», non clienti.
+    try { await people.migrateRel(); } catch (e) { console.warn('tipo aziende', e); }
+    // 3.25.0: la stessa persona scritta con maiuscole o accenti diversi diventa un nome solo, quello della rubrica.
+    try { people.canonRefs(); } catch (e) { console.warn('nomi delle persone', e); }
+    // 3.18.1: le azioni dei progetti compaiono anche in Attività › Progetti.
+    try { projects.syncAllPactTasks(); } catch (e) { console.warn('azioni dei progetti', e); }
+    // 3.18.2: tutte le azioni delle riunioni in Attività › Riunioni.
+    try { await meet.allActsToTasks(); } catch (e) { console.warn('azioni delle riunioni', e); }
+    // 3.18.2: i prossimi passi del CRM in Attività › CRM.
+    try { crmSales.syncAllNextTasks(); } catch (e) { console.warn('prossimi passi CRM', e); }
     importInbox().catch(e => console.warn(e));
     if (crm.enabled()) crmShared.init().catch(e => console.warn('CRM', e));
+    // 3.24.0: diari condivisi con un link.
+    nbshare.init(); setTimeout(() => nbshare.syncAll().catch(() => {}), 3000);
     if (store.zOpen()) vault.ensureKeys().catch(e => console.warn('chiavi secrets', e));
   }
   started = true;
@@ -227,6 +252,7 @@ async function enter({ readonly, fresh }) {
   if (!app.readonly) { gtasks.finishConnect().catch(() => {}); setTimeout(() => gtasks.tick(), 3000); if (crm.enabled()) crm.cal.finishConnect().catch(() => {}); }
   // Claude ha chiesto di collegarsi (?claude=…): ora che l'app è sbloccata, lo chiediamo all'utente.
   claude.pendingFlow().catch(e => console.warn(e));
+  if (!app.readonly) setTimeout(() => claude.markOldTasks().then(() => claude.tidyTasks()).catch(e => console.warn(e)), 2000);
 }
 
 async function createDefaults() {
@@ -246,6 +272,7 @@ function startPolling() {
       if (ok && app.R && app.R.view === 'vault' && store.zOpen()) vault.refresh();
       if (ok && app.readonly) { app.readonly = false; toast('Di nuovo online: puoi modificare le note.'); }
       if (ok) gtasks.tick();
+      if (ok) nbshare.syncAll();
       if (ok && crm.enabled()) { if (crmShared.ready()) crmShared.pull().catch(() => {}); else crmShared.init().catch(() => {}); }
     } catch (e) { /* */ }
   }, 25000);
@@ -353,6 +380,7 @@ app.zrelock = async (ask = false) => {
 
 app.lock = async (expired = false, { auto = false } = {}) => {
   if (!S.space) return;
+  refused = expired && Date.now() - enterAt < 20000 ? refused + 1 : 0;
   if (!expired && !auto && vault.dirty() && !await confirmDialog('Secret non salvato', 'Stai modificando una voce di «I miei secrets»: bloccando perdi le modifiche.', { ok: 'Blocca comunque', danger: true })) return;
   if (!expired && !auto && secrets.dirty() && !await confirmDialog('Segreti non salvati', 'Nel «Foglio segreto» ci sono modifiche non salvate: bloccando le perdi.', { ok: 'Blocca comunque', danger: true })) return;
   // «Blocca» scelto a mano su un dispositivo ricordato: lo dimentica, altrimenti si riaprirebbe da solo.

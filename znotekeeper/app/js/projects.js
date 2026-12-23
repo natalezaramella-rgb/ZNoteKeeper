@@ -13,8 +13,9 @@ import { drawFor, openRef } from './notes.js';
 import { attsHTML, attClick, bindDropZone } from './attach.js';
 import { tc, pickTagColor, manageTagColors, PALETTE, colorCss } from './tagcolor.js';
 import { allTagCounts, projTagsOf } from './tags.js';
-import { AST, actState, setActState, projMeetings, meetLabel, rubrica, colorOf, ini, parseActionText, ME } from './meet.js';
-import { toggle as toggleTask } from './tasks.js';
+import { AST, actState, setActState, projMeetings, projItemsOf, meetLabel, colorOf, ini, parseActionText, ME, editMeetAct, shortTitle } from './meet.js';
+import { toggle as toggleTask, plainDue, spawnRepeat } from './tasks.js';
+import { personInput, respChips } from './pick.js';
 
 // ---------- dati ----------
 const TYPES = { testo: 'Testo', numero: 'Numero', data: 'Data', link: 'Link', scelta: 'Scelta', gruppo: 'Gruppo (solo titolo)' };
@@ -39,6 +40,7 @@ const stCss = colorCss;
 
 const title = p => (p && p.d && p.d.title) || 'Senza titolo';
 const projects = () => store.all('project').sort(store.bySort);
+export const allProjects = projects;
 const notesOf = id => store.children(id, 'pnote');
 const norm = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const ro = () => !store.canWrite();
@@ -48,7 +50,7 @@ const pacts = id => store.children(id, 'pact');
 /** Tutte le azioni del progetto: { key, m (riunione) | n (azione del progetto), a (dati), st }. */
 export function projActs(id) {
   const all = [
-    ...projMeetings(id).flatMap(m => (m.d.act || []).map(a => ({ key: m.id + ':' + a.id, m, a, st: actState(a) }))),
+    ...projMeetings(id).flatMap(m => projItemsOf(m, 'act', id).map(a => ({ key: m.id + ':' + a.id, m, a, st: actState(a) }))),
     ...pacts(id).map(n => ({ key: n.id, n, a: n.d, st: AST.some(([k]) => k === n.d.st) ? n.d.st : 'todo' })),
   ];
   // Ordine scelto trascinando (priorità): d.aord del progetto; le azioni non ancora ordinate vanno in fondo.
@@ -58,6 +60,46 @@ export function projActs(id) {
   return all.map((x, i) => [x, pos.has(x.key) ? pos.get(x.key) : ord.length + i]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
 }
 export const openActs = id => projActs(id).filter(x => x.st !== 'done').length;
+
+/* 3.23.0: responsabile del progetto (d.owner, una persona della rubrica). Riga riusata nel dettaglio e nel giro. */
+export const ownerOf = p => (p && p.d && p.d.owner) || '';
+export function setOwner(id, n) {
+  if (!store.canWrite()) return;
+  store.update(id, d => { if (n) d.owner = n; else delete d.owner; });
+}
+export function ownerHTML(p, { ro: off = false } = {}) {
+  const n = ownerOf(p);
+  const chip = n ? `<span class="mchip rp pown" title="${esc(n === ME ? 'Io' : n)}"><button type="button" class="pownb needs-net" data-own="edit" ${off ? 'disabled' : ''} title="Cambia responsabile"><span class="mav sm" style="background:${colorOf(n)}">${esc(ini(n))}</span>${esc(n)}</button>${off ? '' : `<button type="button" class="rx needs-net" data-own="rm" aria-label="Togli il responsabile">×</button>`}</span>`
+    : (off ? '<span class="muted">nessuno</span>' : `<button type="button" class="linkbtn pownadd needs-net" data-own="edit">${ic('plus', 'sm')}Aggiungi</button>`);
+  return `<span class="pownlab">${ic('users', 'sm')}Responsabile</span>${chip}<input class="pownin" data-own="in" placeholder="Nome, azienda o email" autocomplete="off" enterkeyhint="done" hidden aria-label="Responsabile del progetto">`;
+}
+/** Collega i clic della riga: id() dà il progetto, redraw() la ridisegna. */
+export function bindOwner(box, id, redraw) {
+  if (box._own) return;
+  box._own = true;
+  let inp = null;
+  const openIn = () => {
+    inp = $('[data-own="in"]', box);
+    if (!inp) return;
+    inp.hidden = false; inp.value = '';
+    $$('.pown,.pownadd', box).forEach(x => { x.hidden = true; });
+    if (!inp._pi) {
+      inp._pi = true;
+      personInput(inp, { onPick: n => { setOwner(id(), n); redraw(); } });
+      inp.addEventListener('blur', () => setTimeout(() => { if (inp && inp.isConnected && document.activeElement !== inp && !document.querySelector('.pklayer')) redraw(); }, 250));
+      inp.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); redraw(); } });
+    }
+    inp.focus();
+  };
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-own]');
+    if (!b || b.dataset.own === 'in') return;
+    e.preventDefault(); e.stopPropagation();
+    if (b.dataset.own === 'rm') { setOwner(id(), ''); redraw(); return; }
+    openIn();
+  });
+}
+const ownerMini = p => { const n = ownerOf(p); return n ? `<span class="mav sm pownmini" style="background:${colorOf(n)}" title="Responsabile: ${esc(n === ME ? 'Io' : n)}">${esc(ini(n))}</span>` : ''; };
 const badgeHTML = id => { const n = openActs(id); return n ? `<span class="pbadge" title="${n} ${n === 1 ? 'azione aperta' : 'azioni aperte'}">${n}</span>` : ''; };
 
 export function fields() {
@@ -82,7 +124,7 @@ function saveFields(list) {
   return true;
 }
 const choiceFields = () => fields().filter(f => f.type === 'scelta');
-function laneField() {
+export function laneField() {
   const ch = choiceFields();
   return ch.find(f => f.id === store.settings().projLaneBy) || ch[0] || null;
 }
@@ -93,9 +135,14 @@ function optColor(f, v) {
   return i < 0 ? 'var(--muted)' : OPT_COLORS[i % OPT_COLORS.length];
 }
 // Stati nascosti: per ogni campo scelta, le scelte i cui progetti non compaiono in elenco e Kanban (impostazione cifrata, vale su tutti i dispositivi).
-const hiddenOf = fid => { const h = (store.settings().projHide || {})[fid]; return Array.isArray(h) ? h : []; };
+export const hiddenOf = fid => { const h = (store.settings().projHide || {})[fid]; return Array.isArray(h) ? h : []; };
 /** Scelte nascoste e ancora esistenti; un filtro esplicito su quel campo le rende di nuovo visibili. */
-const hidNow = f => F.ff[f.id] ? [] : hiddenOf(f.id).filter(o => (f.opts || []).includes(o));
+const hidSet = f => hiddenOf(f.id).filter(o => (f.opts || []).includes(o));
+// «Mostra nascosti» (icona barrata accanto all'imbuto): scelta del dispositivo, non cambia gli stati nascosti.
+let showHid = false;
+try { showHid = localStorage.getItem('znk-pshowhid') === '1'; } catch (e) { /* */ }
+const hidNow = f => showHid || F.ff[f.id] ? [] : hidSet(f);
+const hidNames = () => [...new Set(choiceFields().flatMap(hidSet))];
 function shown(p) {
   for (const f of choiceFields()) { const h = hidNow(f); if (h.length && h.includes((p.d.f || {})[f.id] || '')) return false; }
   return true;
@@ -177,10 +224,7 @@ function activeHTML() {
     if (!n) continue;
     out.push(`<button class="chip on" data-a="unff" data-k="${esc(k)}">${esc(n)}: ${v === '__empty' ? '(vuoto)' : v === '__any' ? '(compilato)' : esc(v)} ${ic('close')}</button>`);
   }
-  const fl = out.length;
-  for (const f of choiceFields()) for (const o of hidNow(f))
-    out.push(`<button class="chip pst off" data-a="unhide" data-k="${esc(f.id)}" data-o="${esc(o)}" style="--st:${optColor(f, o)}" title="Mostra di nuovo i progetti «${esc(o)}»">${ic('eyeoff', 'sm')}${esc(o)} ${ic('close')}</button>`);
-  return out.length ? out.join('') + (fl ? '<button class="linkbtn" data-a="clear">Azzera</button>' : '') : '';
+  return out.length ? out.join('') + '<button class="linkbtn" data-a="clear">Azzera</button>' : '';
 }
 function filtersHTML() {
   const fs = fields();
@@ -196,9 +240,8 @@ function rowHTML(p) {
   const st = lf ? (p.d.f || {})[lf.id] : '';
   const sel = app.R.proj === p.id ? 'sel' : '';
   return `<button class="prow ${sel}" data-a="open" data-id="${p.id}">
-    <span class="pt"><span class="pdot" style="--pc:${p.d.color || 'var(--line)'}"></span><span class="nm">${esc(title(p))}</span>${chipFor(lf, st)}${badgeHTML(p.id)}</span>
+    <span class="pt"><span class="pdot" style="--pc:${p.d.color || 'var(--line)'}"></span><span class="nm">${esc(title(p))}</span>${chipFor(lf, st)}${ownerMini(p)}${badgeHTML(p.id)}</span>
     ${mdText(p.d.desc) ? `<span class="pd md">${mdPreview(p.d.desc, 2)}</span>` : ''}
-    ${projTagsOf(p).length ? `<span class="pm">${projTagsOf(p).map(t => `<span class="chip tag"${tc(t)}>#${esc(t)}</span>`).join('')}</span>` : ''}
   </button>`;
 }
 
@@ -210,15 +253,16 @@ export function renderSide(el) {
     el.innerHTML = `
       <div class="topbar">
         <div class="grow" style="padding-left:10px"><div class="apptitle">Progetti</div></div>
-        <span class="pvseg" role="group" aria-label="Vista"><button data-a="view" data-v="list">Elenco</button><button data-a="view" data-v="board">Kanban</button></span>
+        <span class="pvseg" role="group" aria-label="Vista"><button data-a="view" data-v="list" title="Elenco">${ic('list', 'sm')}<span class="lbl">Elenco</span></button><button data-a="view" data-v="board" title="Kanban">${ic('cols', 'sm')}<span class="lbl">Kanban</span></button></span>
+        <button class="ib" data-a="giro" aria-label="Giro progetti" title="Giro progetti: fai il punto, uno alla volta, sui progetti che vedi">${ic('meet')}</button>
         <button class="ib needs-net" data-a="new" data-only="desk" aria-label="Nuovo progetto" title="Nuovo progetto">${ic('plus')}</button>
         <button class="ib" data-a="lock" data-only="phone" aria-label="Blocca">${ic('lock')}</button>
         <button class="ib" data-only="desk" data-fold="list" aria-label="Nascondi l'elenco" title="Nascondi l'elenco (Ctrl+\\)">${ic('panel')}</button>
       </div>
       <div class="ptop">
         <div class="pfindrow"><label class="tfind">${ic('search', 'sm')}<input id="pFind" type="search" placeholder="Cerca nei progetti o #tag" aria-label="Cerca nei progetti" autocomplete="off"></label>
-          <button class="ib" data-a="ftoggle" aria-label="Filtri per campi" title="Filtri per campi">${ic('filter')}</button></div>
-        <div class="ptags"></div>
+          <button class="ib" data-a="ftoggle" aria-label="Filtri per campi" title="Filtri per campi">${ic('filter')}</button>
+          <button class="ib phidbtn" data-a="hidtoggle" hidden></button></div>
         <div class="pfilters"></div>
         <div class="pactive"></div>
         <div class="pcount"></div>
@@ -232,10 +276,14 @@ export function renderSide(el) {
   $$('.pvseg button', el).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === view)));
   const fi = $('#pFind', el);
   if (document.activeElement !== fi && fi.value !== F.q) fi.value = F.q;
-  const tags = tagCounts();
-  $('.ptags', el).innerHTML = tags.map(([t, n]) => `<button class="chip tag ${F.tags.includes(t) ? 'on' : ''}" data-a="tag" data-tag="${esc(t)}" aria-pressed="${F.tags.includes(t)}"${tc(t)}>#${esc(t)} <span class="n">${n}</span></button>`).join('')
-    + '<button class="linkbtn tcbtn needs-net" data-a="tagcolors" title="Colori dei tag">Colori</button>';
-  $('.ptags', el).hidden = !tags.length;
+  const hn = hidNames(), hb = $('[data-a=hidtoggle]', el);
+  hb.hidden = !hn.length;
+  if (hn.length) {
+    const lab = hn.map(o => '«' + o + '»').join(', ');
+    const t = showHid ? `Progetti ${lab} visibili: tocca per nasconderli` : `Progetti ${lab} nascosti: tocca per vederli`;
+    const k = (showHid ? 'on' : 'off') + t;
+    if (hb._k !== k) { hb._k = k; hb.innerHTML = ic(showHid ? 'archive' : 'archiveoff'); hb.title = t; hb.setAttribute('aria-label', t); hb.setAttribute('aria-pressed', String(showHid)); hb.classList.toggle('on', showHid); }
+  }
   const nf = Object.values(F.ff).filter(Boolean).length;
   const tb = $('[data-a=ftoggle]', el);
   tb.classList.toggle('on', F.open || nf > 0);
@@ -257,7 +305,7 @@ export function renderSide(el) {
   const sc = body.scrollTop;
   body.innerHTML = !all.length ? `<div class="empty"><b>Nessun progetto</b>Crea il primo progetto con il pulsante +.<br><br><button class="btn primary needs-net" data-a="new">${ic('plus', 'sm')}Nuovo progetto</button></div>`
     : !vis.length ? (filtering() ? '<div class="empty"><b>Nessun progetto corrisponde</b>Prova un\'altra parola o togli qualche filtro.</div>'
-      : '<div class="empty"><b>Tutti i progetti sono in stati nascosti</b>Tocca uno stato qui sopra per mostrarlo di nuovo.</div>')
+      : '<div class="empty"><b>Tutti i progetti sono in stati nascosti</b>Tocca l\'icona barrata accanto all\'imbuto per vederli.</div>')
       : vis.map(rowHTML).join('');
   body.scrollTop = sc;
 }
@@ -287,6 +335,7 @@ function commonAction(b, el) {
   const id = b.dataset.id || (b.closest('[data-id]') || {}).dataset?.id;
   switch (b.dataset.a) {
     case 'open': app.go({ view: 'projects', proj: id }); return true;
+    case 'giro': import('./giro.js').then(g => g.openSetup({ pids: projects().filter(p => match(p) && shown(p)).map(p => p.id), fromProjects: filtering() || anyHidden() })); return true;
     case 'new': {
       // Telefono, Kanban: il pulsante aggiunge nella colonna in vista.
       const cur = !app.desk && view === 'board' && $('.lanechips .tab[aria-selected="true"]', el);
@@ -304,6 +353,7 @@ function commonAction(b, el) {
     case 'fields': manageFields(); return true;
     case 'stshow': setHidden(b.dataset.k, b.dataset.o, b.getAttribute('aria-pressed') === 'true'); return true;
     case 'unhide': setHidden(b.dataset.k, b.dataset.o, false); return true;
+    case 'hidtoggle': showHid = !showHid; try { localStorage.setItem('znk-pshowhid', showHid ? '1' : '0'); } catch (e) { /* */ } app.render(); return true;
     case 'states': { const k = b.dataset.k || (laneField() || {}).id; if (k) manageStates(k); return true; }
     case 'lane-jump': { const ln = $(`.plane[data-lane="${CSS.escape(b.dataset.lane)}"]`, el); if (ln) ln.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' }); return true; }
   }
@@ -319,9 +369,8 @@ function cardHTML(p, lf) {
   const sel = app.R.proj === p.id ? 'sel' : '';
   return `<div class="pcard ${sel}" data-a="open" data-id="${p.id}" tabindex="0" role="button" aria-label="${esc(title(p))}">
     <span class="handle pgrab" data-a="drag" aria-label="Trascina per cambiare ${esc(lf.name.toLowerCase())}">${ic('drag')}</span>
-    <span class="pt"><span class="pdot" style="--pc:${p.d.color || 'var(--line)'}"></span><span class="nm">${esc(title(p))}</span>${badgeHTML(p.id)}</span>
+    <span class="pt"><span class="pdot" style="--pc:${p.d.color || 'var(--line)'}"></span><span class="nm">${esc(title(p))}</span>${ownerMini(p)}${badgeHTML(p.id)}</span>
     ${mdText(p.d.desc) ? `<span class="pd md">${mdPreview(p.d.desc, 2)}</span>` : ''}
-    ${projTagsOf(p).length ? `<span class="pm">${projTagsOf(p).map(t => `<span class="chip tag"${tc(t)}>#${esc(t)}</span>`).join('')}</span>` : ''}
     <span class="pfoot">${n.length ? `<span title="Note e idee">${ic('bulb', 'sm')}${n.length}</span>` : ''}${extra.map(x => `<span title="${esc(x.name)}">${esc(fieldText(x, f[x.id]))}</span>`).join('')}</span>
   </div>`;
 }
@@ -820,7 +869,46 @@ const TAB_PH = { nota: 'Titolo della nuova nota', todo: 'Nuova attività del pro
 const tabOf = n => (CL_KINDS[n.d.k] ? 'claude' : (n.d.k === 'todo' ? 'todo' : 'nota'));
 
 // ---------- attività collegate (3.13.1): la linguetta «Attività» mostra le attività vere con d.proj = id del progetto ----------
-export const projTasks = pid => store.all('task').filter(t => t.d && t.d.proj === pid).sort(store.bySort);
+// Le attività nate dalle azioni del progetto (d.pact) stanno già nel Kanban «Azioni»: qui non si ripetono.
+export const projTasks = pid => store.all('task').filter(t => t.d && t.d.proj === pid && !t.d.pact).sort(store.bySort);
+
+// ---------- 3.18.1: ogni azione del progetto (pact) è anche un'attività nell'elenco «Progetti» ----------
+const sameJ = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** Crea o aggiorna l'attività collegata all'azione: titolo, note, data, responsabili, completata. */
+export function syncPactTask(id) {
+  const n = store.get(id);
+  if (!n || !store.alive(n) || !store.canWrite()) return;
+  const d = n.d, done = d.st === 'done';
+  const due = d.due ? { date: d.due } : null;
+  const t = d.task ? store.get(d.task) : null;
+  if (!t) {
+    if (d.task) return; // l'attività è stata eliminata apposta: non si ricrea
+    const tid = store.create('task', projList(), { title: d.t || 'Azione', notes: d.det || '', star: false, due, repeat: { every: 'none' }, tags: [], proj: n.parent_id, pact: id, resp: d.resp || [], ...(d.by ? { by: d.by } : {}) },
+      { first: true, plain: { ...plainDue(due), ...(done ? { completed: true } : {}) } });
+    store.update(id, dd => { dd.task = tid; dd.tt = dd.t; dd.nt = dd.det || ''; });
+    return;
+  }
+  if (!store.alive(t)) return;
+  // Titolo e note cambiati a mano in Attività restano; data e responsabili seguono l'azione.
+  const nd = { ...t.d };
+  if (t.d.title === (d.tt ?? t.d.title) && t.d.title !== d.t) nd.title = d.t;
+  if ((t.d.notes || '') === (d.nt ?? (t.d.notes || '')) && (t.d.notes || '') !== (d.det || '')) nd.notes = d.det || '';
+  if (!sameJ(t.d.due, due)) nd.due = due;
+  if (!sameJ(t.d.resp || [], d.resp || [])) nd.resp = d.resp || [];
+  if (!sameJ(nd, t.d)) store.save(t.id, { d: nd, ...plainDue(due) });
+  if (!!t.completed !== done) { if (done) spawnRepeat(store.get(t.id)); store.batch([{ id: t.id, completed: done }]); }
+  if (d.tt !== d.t || d.nt !== (d.det || '')) store.update(id, dd => { dd.tt = dd.t; dd.nt = dd.det || ''; });
+}
+/** All'avvio: le azioni ancora aperte senza attività (anche quelle create da Claude) la ricevono. */
+export function syncAllPactTasks() {
+  if (!store.canWrite()) return 0;
+  let n = 0;
+  for (const a of store.all('pact')) if (!a.d.task && a.d.st !== 'done' && store.alive(store.get(a.parent_id))) { syncPactTask(a.id); n++; }
+  return n;
+}
+// 3.16.1: anche nel progetto le attività create da Claude (d.by) restano nascoste finché non si accende l'interruttore.
+const showClTasks = () => !!store.settings().showClaudeProjTasks;
+const shownTasks = pid => projTasks(pid).filter(t => showClTasks() || t.d.by !== 'claude');
 /** Elenco delle Attività dove nascono le attività create da un progetto. */
 function projList() {
   const ls = store.all('list');
@@ -846,14 +934,17 @@ function ptaskHTML(t) {
   return `<div class="ptask ${t.completed ? 'done' : ''}" data-tid="${t.id}">
       <button class="check needs-net" data-a="tcheck" aria-label="${t.completed ? 'Segna da fare' : 'Completa'}"><span>${ic('check')}</span></button>
       <div class="body" data-a="topen" title="Apri in Attività"><div class="t">${t.d.title ? mdInline(t.d.title) : 'Senza titolo'}</div>${t.d.notes && mdText(t.d.notes) ? `<div class="n md">${mdPreview(t.d.notes, 2)}</div>` : ''}
-        <div class="chips">${due}${lab ? `<span class="chip">${ic('list', 'sm')}${esc(lab)}</span>` : ''}</div></div>
+        <div class="chips">${t.d.by === 'claude' ? `<span class="chip claude" title="Creata da Claude">${ic('sparkle', 'sm')}Claude</span>` : ''}${due}${lab ? `<span class="chip">${ic('list', 'sm')}${esc(lab)}</span>` : ''}</div></div>
       ${t.d.star ? `<span class="pstar">${ic('star', 'sm')}</span>` : ''}
     </div>`;
 }
 function ptasksHTML(pid) {
-  const ts = projTasks(pid);
-  if (!ts.length) return '<p class="muted pnempty">Nessuna attività collegata. Scrivila qui sopra: la trovi anche in Attività, nell\'elenco «Progetti», con lo stesso stato. Dal dettaglio di un\'attività puoi collegarla a un progetto.</p>';
-  return [...ts.filter(t => !t.completed), ...ts.filter(t => t.completed)].map(ptaskHTML).join('');
+  const all = projTasks(pid);
+  const nCl = all.filter(t => t.d.by === 'claude' && !t.completed).length;
+  const sw = nCl || showClTasks() ? `<label class="ptclaude"><input type="checkbox" data-ptclaude ${showClTasks() ? 'checked' : ''} class="needs-net"> Mostra le attività di Claude${nCl ? ` (${nCl})` : ''}</label>` : '';
+  const ts = shownTasks(pid);
+  if (!ts.length) return sw + (all.length ? '<p class="muted pnempty">Le attività di questo progetto sono di Claude: spunta la casella per vederle.</p>' : '') + (all.length ? '' : '<p class="muted pnempty">Nessuna attività collegata. Scrivila qui sopra: la trovi anche in Attività, nell\'elenco «Progetti», con lo stesso stato. Dal dettaglio di un\'attività puoi collegarla a un progetto.</p>');
+  return sw + [...ts.filter(t => !t.completed), ...ts.filter(t => t.completed)].map(ptaskHTML).join('');
 }
 const saveKey = (id, k, v) => { const it = store.get(id); if (it && it.d && it.d[k] !== v) store.update(id, d => { d[k] = v; }); };
 // Un salvataggio ritardato per campo: titolo e descrizione scritti di seguito non si cancellano a vicenda.
@@ -863,6 +954,69 @@ export function flush() {
   const t = $('#pTitle', P.el); if (t && P.dirty && P.dirty.title) SAVERS.title.flush(P.id, 'title', t.value);
   if (P.desc) P.desc.flush();
   if (P.editor) P.editor.flush();
+  if (P.st && stChanged()) saveState(P.id, true); // uscendo dal progetto le modifiche allo stato non si perdono
+}
+
+// ---------- 3.18.0: ultimo stato del progetto, con versioni ----------
+const ST_MAX = 300;
+const stCur = id => { const p = store.get(id); return (p && p.d && p.d.state) || null; };
+function stChanged() {
+  if (!P || !P.st || P.st.ro) return false;
+  const cur = (stCur(P.id) || {}).md || '';
+  const md = P.st.getMd().trim();
+  return md !== cur.trim() && !(P.st.norm !== null && P.st.getMd() === P.st.norm && P.st.md === cur);
+}
+function stDirty() { if (!P) return; const f = $('#pStF', P.el); if (f) f.hidden = !stChanged(); }
+const stWhen = iso => { const d = new Date(iso); return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+/** 3.20.0: salva una nuova versione dello «Ultimo stato progetto» da fuori (Giro progetti). true se è cambiato. */
+export function saveProjState(id, md) {
+  md = String(md || '').trim();
+  const cur = stCur(id);
+  if (!store.canWrite() || md === ((cur && cur.md) || '').trim()) return false;
+  const now = new Date().toISOString();
+  store.update(id, d => {
+    const old = d.state;
+    if (old && old.md) d.stateHist = [old, ...(d.stateHist || [])].slice(0, ST_MAX);
+    d.state = { md, v: ((old && old.v) || 0) + 1, at: now };
+  });
+  if (P && P.id === id && P.st) { P.st.setMd(md); P.st.md = md; P.st.norm = null; }
+  return true;
+}
+function saveState(id, quiet = false) {
+  if (!P || P.id !== id || !store.canWrite()) return;
+  const md = P.st.getMd().trim();
+  const cur = stCur(id);
+  if (md === ((cur && cur.md) || '').trim()) { stDirty(); return; }
+  const now = new Date().toISOString();
+  store.update(id, d => {
+    const old = d.state;
+    if (old && old.md) d.stateHist = [old, ...(d.stateHist || [])].slice(0, ST_MAX);
+    d.state = { md, v: ((old && old.v) || 0) + 1, at: now };
+  });
+  P.st.md = md; P.st.norm = null;
+  stDirty();
+  if (!quiet) toast(`Stato salvato: versione ${(stCur(id) || {}).v}`);
+}
+function stMetaHTML(p) {
+  const s = p.d.state;
+  return s && s.v ? `v${s.v} · ${stWhen(s.at)}` : '';
+}
+function stateHistory(id) {
+  const p = store.get(id); if (!p) return;
+  const all = [p.d.state, ...(p.d.stateHist || [])].filter(x => x && x.md);
+  const el = sheet(`<h3>${ic('clock')} Storico «Ultimo stato progetto»</h3>
+    ${all.length ? `<div class="psthist">${all.map((x, i) => `<details class="psth" ${i === 0 ? 'open' : ''}><summary><b>v${x.v || '?'}</b><span>${esc(x.at ? stWhen(x.at) : '')}</span>${i === 0 ? '<span class="chip">attuale</span>' : ''}</summary>
+      <div class="pnsnip md">${mdToHtml(x.md)}</div>${i && !ro() ? `<button type="button" class="linkbtn needs-net" data-restore="${i}">${ic('restore', 'sm')}Rimetti questo testo come nuova versione</button>` : ''}</details>`).join('')}</div>`
+      : '<p class="muted">Nessun salvataggio ancora.</p>'}
+    <div class="row-end"><button class="btn ghost" data-close>Chiudi</button></div>`, { wide: true, label: 'Storico stato progetto' });
+  $$('.pnsnip', el).forEach(x => hydrate(x));
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-restore]'); if (!b || !P || P.id !== id) return;
+    const x = all[+b.dataset.restore]; if (!x) return;
+    closeOverlay();
+    P.st.setMd(x.md);
+    saveState(id);
+  });
 }
 
 export function renderDetail(el, id) {
@@ -884,12 +1038,17 @@ export function renderDetail(el, id) {
     <div class="scroll"><div class="form pform">
       ${off ? '<div class="ro-note">Offline: sola lettura.</div>' : ''}
       <textarea id="pTitle" class="title-in" rows="1" placeholder="Titolo del progetto" aria-label="Titolo" ${off ? 'readonly' : ''}></textarea>
-      <div class="pdescw">${off ? '' : `<div class="pdtools">${toolbarHTML(true, 'inline', ['image', 'drawing'])}</div>`}<div id="pDesc" class="pdesc" aria-label="Descrizione"></div></div>
+      <div class="tagedit ptagrow"><span id="pTagChips"></span>
+        <input type="text" id="pTagIn" class="needs-net" data-tagfield data-tagopts="pTagList" placeholder="Nuovo tag" aria-label="Aggiungi tag" autocomplete="off" enterkeyhint="done" hidden><datalist id="pTagList"></datalist>
+        ${off ? '' : `<button type="button" class="ib sm ptagadd needs-net" data-a="tag-add" aria-label="Aggiungi tag" title="Aggiungi tag">${ic('plus', 'sm')}</button>`}</div>
+      <div class="pownrow" id="pOwner"></div>
+      <div class="pdescw clamp">${off ? '' : `<div class="pdtools">${toolbarHTML(true, 'inline', ['image', 'drawing'])}</div>`}<div id="pDesc" class="pdesc" aria-label="Descrizione"></div>
+        <button type="button" class="linkbtn pdmore" data-a="desc-more" hidden>${ic('chev', 'sm')}<span>Espandi</span></button></div>
+      <div class="psec pstate"><h4>${ic('flag', 'sm')}Ultimo stato progetto <span class="cnt pstmeta" id="pStMeta"></span><button type="button" class="ib sm" data-a="st-hist" id="pStHist" aria-label="Storico dei salvataggi" title="Storico dei salvataggi">${ic('clock', 'sm')}</button></h4>
+        <div class="pstbox"><div id="pState" class="pdesc" aria-label="Ultimo stato progetto"></div></div>
+        <div class="pstf" id="pStF" hidden><span class="muted">Modifiche non salvate</span><span class="grow"></span><button type="button" class="btn ghost small" data-a="st-cancel">Annulla</button><button type="button" class="btn primary small needs-net" data-a="st-save">Salva</button></div></div>
       <div class="psec"><h4>Dettagli</h4><div class="pprops" id="pProps"></div></div>
-      <div class="psec"><h4>${ic('tag', 'sm')}Tag</h4><div class="tagedit"><span id="pTagChips"></span>
-        <input type="text" id="pTagIn" class="needs-net" data-tagfield data-tagopts="pTagList" placeholder="Aggiungi tag" aria-label="Aggiungi tag" autocomplete="off" enterkeyhint="done" ${off ? 'readonly' : ''}><datalist id="pTagList"></datalist></div></div>
       <div class="psec pacts"><h4>${ic('arrow', 'sm')}Azioni <span class="cnt" id="pXCount"></span></h4>
-        <div class="pxnew needs-net"><input id="pNewAct" placeholder="Nuova azione: @nome e una data, poi Invio" aria-label="Nuova azione del progetto" autocomplete="off" enterkeyhint="done" ${off ? 'readonly' : ''}></div>
         <div class="pxboard" id="pActs"></div></div>
       <div class="psec" id="pDecSec" hidden><h4>${ic('flag', 'sm')}Decisioni dalle riunioni <span class="cnt" id="pDCount"></span></h4><div class="pdecs" id="pDecs"></div></div>
       <div class="psec"><h4>${ic('link', 'sm')}Allegati <span class="cnt" id="pACount"></span></h4><div id="pAtts"></div></div>
@@ -904,7 +1063,8 @@ export function renderDetail(el, id) {
         <div class="pnotes" id="pNotes"></div></div>
       <div class="frow muted" style="font-size:12.5px;border:0" id="pMeta"></div>
     </div></div>`;
-  P = { id, el, dirty: {}, editor: null, desc: null, sig: '', tab: '', newEd: null };
+  P = { id, el, dirty: {}, editor: null, desc: null, sig: '', tab: '', newEd: null, descOpen: false, tagsAll: false };
+  { const ob = $('#pOwner', el); const draw = () => { const q = store.get(id); if (q && ob.isConnected) ob.innerHTML = ownerHTML(q, { ro: ro() }); }; draw(); bindOwner(ob, () => id, draw); }
   const tIn = $('#pTitle', el);
   tIn.value = p.d.title || '';
   autosize(tIn);
@@ -915,6 +1075,14 @@ export function renderDetail(el, id) {
     onChange: md => { if (store.canWrite()) store.update(id, d => { d.desc = md.trim() ? md : ''; }); },
     onOpenRef: openRef,
   });
+  // 3.18.0: «Ultimo stato progetto»: si salva con Salva; ogni salvataggio è una versione (numero, data e ora) e la precedente va nello storico.
+  P.st = new Editor($('#pState', el), {
+    md: (p.d.state && p.d.state.md) || '', small: true, readonly: off, ownerId: id, placeholder: 'Scrivi a che punto è il progetto…',
+    onChange: () => stDirty(),
+    onOpenRef: openRef,
+  });
+  $('#pState', el).addEventListener('input', stDirty);
+  $('#pState', el).addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); saveState(id); } }, true);
   const dt = $('.pdtools .etools', el);
   if (dt) {
     P.desc.bindToolbar(dt);
@@ -923,7 +1091,9 @@ export function renderDetail(el, id) {
     w.addEventListener('focusin', () => w.classList.add('on'));
     w.addEventListener('focusout', () => setTimeout(() => { if (!w.contains(document.activeElement) && !document.querySelector('.cpop')) w.classList.remove('on'); }, 150));
   }
-  tIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); P.desc.focusEnd(); } });
+  tIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); setDescOpen(true); P.desc.focusEnd(); } });
+  $('.pdescw', el).addEventListener('focusin', () => setDescOpen(true));
+  if (window.ResizeObserver) { const ro2 = new ResizeObserver(() => descFit()); ro2.observe($('#pDesc', el)); }
   const tagIn = $('#pTagIn', el);
   const addTag = () => {
     const v = tagIn.value.split(',').map(normTag).filter(Boolean);
@@ -931,12 +1101,16 @@ export function renderDetail(el, id) {
     if (!v.length || !store.canWrite()) return;
     store.update(id, d => { d.tags = [...new Set([...(d.tags || []), ...v])]; });
   };
+  // Il campo del nuovo tag compare solo dopo il +, e sparisce quando lo lasci vuoto.
+  tagIn.addEventListener('blur', () => setTimeout(() => { if (!tagIn.value && document.activeElement !== tagIn && !document.querySelector('.tsug')) { tagIn.hidden = true; const ab = $('[data-a=tag-add]', el); if (ab) ab.hidden = false; } }, 200));
   tagIn.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); tagIn.value = ''; tagIn.blur(); return; }
     if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(); }
     if (e.key === 'Backspace' && !tagIn.value && store.canWrite()) { const tg = store.get(id).d.tags || []; if (tg.length) store.update(id, d => { d.tags = tg.slice(0, -1); }); }
   });
   tagIn.addEventListener('change', () => { if (tagIn.value && allTagCounts().some(([x]) => x === normTag(tagIn.value))) addTag(); });
   tagIn.addEventListener('blur', addTag);
+  el.addEventListener('change', e => { if (e.target.closest('[data-ptclaude]') && store.canWrite()) store.update('settings', d => { d.showClaudeProjTasks = e.target.checked; }); });
   // Nuova voce: titolo + testo con editor visuale (salva in Markdown). Invio nel titolo passa al testo, Ctrl+Invio aggiunge.
   const nb = $('#pNewBody', el);
   if (nb) {
@@ -952,16 +1126,6 @@ export function renderDetail(el, id) {
     });
     nb.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); addNew(id); } }, true);
   }
-  $('#pNewAct', el).addEventListener('keydown', e => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    const v = e.target.value.trim();
-    if (!v || !store.canWrite()) return;
-    const x = parseActionText(v);
-    store.create('pact', id, { t: x.t, resp: x.resp, due: x.due, st: 'todo' });
-    e.target.value = '';
-    toast(`Azione aggiunta in «Da fare»${x.resp.length ? ' · ' + x.resp.join(', ') : ''}${x.due ? ' · obiettivo ' + fmtDue(x.due) : ''}`);
-  });
   bindActDrag(el);
   // Gli allegati di una nota aperta appartengono alla nota, gli altri al progetto.
   el.onclick = e => { const o = e.target.closest('[data-owner]'); if (attClick(e, o ? o.dataset.owner : id, openRef)) return; onDetailClick(e, id); };
@@ -1037,7 +1201,7 @@ function notesHTML(ns) {
 }
 /** Barra «Le mie note / Claude»: conteggi, tab attiva, tipi e suggerimento del campo di inserimento. */
 function updateTabs(el, ns) {
-  for (const t of TABS) { const c = $(`[data-tcnt="${t}"]`, el); if (c) c.textContent = (t === 'todo' ? projTasks(P.id).filter(x => !x.completed).length : ns.filter(n => tabOf(n) === t).length) || ''; }
+  for (const t of TABS) { const c = $(`[data-tcnt="${t}"]`, el); if (c) c.textContent = (t === 'todo' ? shownTasks(P.id).filter(x => !x.completed).length : ns.filter(n => tabOf(n) === t).length) || ''; }
   $$('[data-a=ntab]', el).forEach(b => { const on = b.dataset.tab === noteTab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
   if (P.tab === noteTab) return;
   P.tab = noteTab;
@@ -1064,18 +1228,27 @@ function updateDetail(p) {
     if (de.ro !== ro()) de.setReadonly(ro());
     if (!de.el.contains(document.activeElement) && (d.desc || '') !== de.md && (d.desc || '') !== de.norm) { de.flush(); if ((d.desc || '') !== de.md) de.setMd(d.desc || ''); }
   }
+  const sm = $('#pStMeta', el); if (sm) sm.textContent = stMetaHTML(p);
+  if (P.st) {
+    if (P.st.ro !== ro()) P.st.setReadonly(ro());
+    const cur = (d.state && d.state.md) || '';
+    // Salvato altrove (altro dispositivo): si ricarica solo se qui non ci sono modifiche in corso.
+    if (!P.st.el.contains(document.activeElement) && !stChanged() && cur !== P.st.md) P.st.setMd(cur);
+    stDirty();
+  }
   const pr = $('#pProps', el);
   if (!pr.contains(document.activeElement)) pr.innerHTML = propsHTML(p);
-  $('#pTagChips', el).innerHTML = (d.tags || []).map(x => `<span class="chip tag" data-a="tagcolor" data-tag="${esc(x)}" title="Tocca per il colore"${tc(x)}>#${esc(x)}<button class="needs-net" data-a="tag-rm" data-tag="${esc(x)}" aria-label="Togli il tag ${esc(x)}">${ic('close')}</button></span>`).join('')
-    + projTagsOf(p).filter(x => !(d.tags || []).includes(x)).map(x => `<span class="chip tag" data-a="tagcolor" data-tag="${esc(x)}" title="Dal testo del progetto · tocca per il colore"${tc(x)}>#${esc(x)}</span>`).join('');
+  $('#pTagChips', el).innerHTML = tagChipsHTML(p);
+  { const ob = $('#pOwner', el); if (ob && !ob.contains(document.activeElement)) ob.innerHTML = ownerHTML(p, { ro: ro() }); }
+  descFit();
   $('#pTagList', el).innerHTML = allTagCounts().filter(([x]) => !(d.tags || []).includes(x)).map(([x]) => `<option value="${esc(x)}">`).join('');
   const ns = notesOf(p.id);
   updateTabs(el, ns);
   // Le note si ridisegnano solo se cambia qualcosa di visibile e non stai scrivendo in una di loro.
   const box = $('#pNotes', el);
-  const sig = ns.map(n => [n.id, n.d.k, n.d.t, n.d.done, n.d.by, (n.d.atts || []).length, openNote === n.id ? '1' : (n.d.md || '')].join('\u0001')).join('\u0002') + '|' + openNote + '|' + ro() + '|' + noteTab + '|' + (noteTab === 'todo' ? projTasks(p.id).map(t => [t.id, t.completed, t.parent_id, t.d.title, t.d.notes, t.d.star, JSON.stringify(t.d.due || null)].join('\u0001')).join('\u0002') : '');
+  const sig = ns.map(n => [n.id, n.d.k, n.d.t, n.d.done, n.d.by, (n.d.atts || []).length, openNote === n.id ? '1' : (n.d.md || '')].join('\u0001')).join('\u0002') + '|' + openNote + '|' + ro() + '|' + noteTab + '|' + (noteTab === 'todo' ? showClTasks() + projTasks(p.id).map(t => [t.id, t.completed, t.parent_id, t.d.title, t.d.notes, t.d.star, t.d.by, JSON.stringify(t.d.due || null)].join('\u0001')).join('\u0002') : '');
   const ae = document.activeElement;
-  const typing = ae && box.contains(ae) && ae.closest('input,textarea,select,[contenteditable=true]');
+  const typing = ae && box.contains(ae) && ae.type !== 'checkbox' && ae.closest('input,textarea,select,[contenteditable=true]');
   if (sig !== P.sig && !typing) {
     if (P.editor) { P.editor.flush(); P.editor = null; }
     P.sig = sig;
@@ -1108,6 +1281,41 @@ function updateDetail(p) {
   if (fb && fb._f !== full) { fb._f = full; fb.innerHTML = full ? ic('panel') : ic('zoomfit'); fb.title = full ? 'Riduci: torna all\'elenco dei progetti' : 'Finestra intera: solo questo progetto'; fb.setAttribute('aria-label', fb.title); fb.classList.toggle('on', full); }
 }
 
+// Tag del progetto: prima i 5 più usati nell'insieme dei progetti, gli altri dietro «…».
+const TAGS_TOP = 5;
+function tagChipsHTML(p) {
+  const d = p.d, mine = d.tags || [];
+  const use = new Map(tagCounts());
+  const all = [...new Set([...mine, ...projTagsOf(p)])].sort((a, b) => (use.get(b) || 0) - (use.get(a) || 0) || a.localeCompare(b));
+  const show = P.tagsAll ? all : all.slice(0, TAGS_TOP);
+  const chip = x => mine.includes(x)
+    ? `<span class="chip tag" data-a="tagcolor" data-tag="${esc(x)}" title="Tocca per il colore"${tc(x)}>#${esc(x)}${ro() ? '' : `<button class="needs-net" data-a="tag-rm" data-tag="${esc(x)}" aria-label="Togli il tag ${esc(x)}">${ic('close')}</button>`}</span>`
+    : `<span class="chip tag" data-a="tagcolor" data-tag="${esc(x)}" title="Dal testo del progetto · tocca per il colore"${tc(x)}>#${esc(x)}</span>`;
+  const more = all.length > TAGS_TOP
+    ? (P.tagsAll ? `<button type="button" class="chip ptagmore" data-a="tags-all" title="Mostra solo i primi ${TAGS_TOP}" aria-label="Mostra meno tag">${ic('close', 'sm')}</button>`
+      : `<button type="button" class="chip ptagmore" data-a="tags-all" title="Mostra tutti i ${all.length} tag" aria-label="Mostra tutti i tag">…</button>`) : '';
+  return show.map(chip).join('') + more;
+}
+function setDescOpen(on) {
+  if (!P || P.descOpen === on) return;
+  P.descOpen = on;
+  descFit();
+}
+// Descrizione richiusa alle prime righe; il pulsante «Espandi» compare solo se c'è altro da leggere.
+function descFit() {
+  if (!P) return;
+  const w = $('.pdescw', P.el), b = $('[data-a=desc-more]', P.el), de = $('#pDesc', P.el);
+  if (!w || !b || !de) return;
+  w.classList.toggle('clamp', !P.descOpen);
+  const long = P.descOpen ? de.scrollHeight > 140 : de.scrollHeight > de.clientHeight + 4;
+  b.hidden = !long;
+  w.classList.toggle('fade', !P.descOpen && long);
+  const lab = P.descOpen ? 'Riduci' : 'Espandi';
+  if (b.lastChild.textContent !== lab) b.lastChild.textContent = lab;
+  b.classList.toggle('open', P.descOpen);
+  b.setAttribute('aria-expanded', String(P.descOpen));
+}
+
 function onDetailChange(e, id) {
   const t = e.target;
   if (!store.canWrite()) return;
@@ -1131,6 +1339,10 @@ async function onDetailClick(e, id) {
     case 'menu': projectMenu(id); break;
     case 'tagcolor': pickTagColor(b.dataset.tag).then(ok => ok && app.render()); break;
     case 'tag-rm': if (store.canWrite()) store.update(id, d => { d.tags = (d.tags || []).filter(x => x !== b.dataset.tag); }); break;
+    case 'tag-add': { const ti = $('#pTagIn', P.el); ti.hidden = false; b.hidden = true; ti.focus(); break; }
+    case 'tags-all': P.tagsAll = !P.tagsAll; $('#pTagChips', P.el).innerHTML = tagChipsHTML(store.get(id)); break;
+    case 'desc-more': if (P.descOpen && P.desc) P.desc.flush(); if (P.descOpen && P.el.contains(document.activeElement)) document.activeElement.blur(); setDescOpen(!P.descOpen); break;
+    case 'act-new': newAct(id, b.dataset.st); break;
     case 'ntab': if (noteTab !== b.dataset.tab) { if (P && P.editor) P.editor.flush(); setNoteTab(b.dataset.tab); openNote = null; P.sig = ''; app.render(); } break;
     case 'nadd': addNew(id); break;
     case 'tcheck': toggleTask(b.closest('[data-tid]').dataset.tid); break;
@@ -1140,6 +1352,9 @@ async function onDetailClick(e, id) {
     case 'nkind': case 'nmenu': noteMenu(nid); break;
     case 'ameet': app.go({ view: 'meetings', meet: b.dataset.mid }); break;
     case 'aedit': editAct(b.closest('[data-akey]').dataset.akey, id); break;
+    case 'st-save': saveState(id); break;
+    case 'st-cancel': if (P && P.st) { P.st.setMd((stCur(id) || {}).md || ''); stDirty(); } break;
+    case 'st-hist': stateHistory(id); break;
   }
 }
 
@@ -1249,12 +1464,12 @@ function actCardHTML(x) {
     : `<span class="pxfrom own">${ic('proj', 'sm')}Aggiunta nel progetto</span>`;
   return `<div class="pxcard ${x.m ? 'meet' : 'own'} ${x.st === 'done' ? 'done' : ''} ${ro() ? '' : 'canmove'}" data-akey="${esc(x.key)}">
     ${ro() ? '' : `<span class="pgrab pxgrab" data-adrag aria-label="Trascina per spostare o cambiare priorità">${ic('drag')}</span>`}
-    <div class="pxt">${esc(a.t || '')}</div>
+    <div class="pxt" ${ro() ? '' : 'data-a="aedit" title="Tocca per modificare"'}>${esc(a.t || '')}</div>
     ${a.det ? `<div class="pxdet">${esc(a.det).replace(/^- /gm, '• ').replace(/\n/g, '<br>')}</div>` : ''}
     <div class="pxm">${resp || '<span class="pxnone">Responsabile?</span>'}${a.due ? `<span class="pxdue ${late ? 'late' : ''}">${ic('target', 'sm')}${esc(fmtDue(a.due))}</span>` : ''}</div>
     <div class="pxf">${from}<span class="grow"></span>
       <select data-ast aria-label="Stato" class="needs-net" ${ro() ? 'disabled' : ''}>${AST.map(([k, l]) => `<option value="${k}" ${k === x.st ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      ${x.n && !ro() ? `<button class="ib sm needs-net" data-a="aedit" aria-label="Modifica" title="Modifica o elimina">${ic('more', 'sm')}</button>` : ''}</div>
+      ${!ro() ? `<button class="ib sm needs-net" data-a="aedit" aria-label="Modifica" title="Modifica o elimina">${ic('more', 'sm')}</button>` : ''}</div>
   </div>`;
 }
 function renderActs(p) {
@@ -1265,22 +1480,22 @@ function renderActs(p) {
   const sig = JSON.stringify(all.map(x => [x.key, x.st, x.a.t, x.a.det, x.a.resp, x.a.due, x.m ? meetLabel(x.m) : ''])) + ro();
   if (box._sig !== sig && !(PX && PX.started)) {
     box._sig = sig;
-    box.innerHTML = AST.map(([k, l]) => { const cs = all.filter(x => x.st === k); return `<section class="pxlane ${k}" data-ast-lane="${k}"><header><b>${l}</b><span class="cnt">${cs.length || ''}</span></header>
-      <div class="pxbody">${cs.map(actCardHTML).join('') || `<div class="pxempty">${k === 'todo' && !all.length ? 'Le azioni delle riunioni di questo progetto e quelle che scrivi qui sopra.' : 'Trascina qui un\'azione.'}</div>`}</div></section>`; }).join('');
+    box.innerHTML = AST.map(([k, l]) => { const cs = all.filter(x => x.st === k); return `<section class="pxlane ${k}" data-ast-lane="${k}"><header><b>${l}</b><span class="cnt">${cs.length || ''}</span>${ro() ? '' : `<button type="button" class="ib sm pxadd needs-net" data-a="act-new" data-st="${k}" aria-label="Nuova azione in ${esc(l)}" title="Nuova azione in «${esc(l)}»">${ic('plus', 'sm')}</button>`}</header>
+      <div class="pxbody">${cs.map(actCardHTML).join('') || `<div class="pxempty">${k === 'todo' && !all.length ? 'Le azioni delle riunioni di questo progetto e quelle che aggiungi con +.' : 'Trascina qui un\'azione.'}</div>`}</div></section>`; }).join('');
   }
   // decisioni prese nelle riunioni del progetto
-  const decs = projMeetings(p.id).flatMap(m => (m.d.dec || []).map(x => ({ m, x })));
+  const decs = projMeetings(p.id).flatMap(m => projItemsOf(m, 'dec', p.id).map(x => ({ m, x })));
   $('#pDecSec', el).hidden = !decs.length;
   $('#pDCount', el).textContent = decs.length || '';
   const dh = decs.map(({ m, x }) => `<div class="pdec"><div class="pxt">${esc(x.t)}</div>${x.det ? `<div class="pxdet">${esc(x.det).replace(/^- /gm, '• ').replace(/\n/g, '<br>')}</div>` : ''}
     <div class="pxf">${(x.resp || []).length ? `<span class="muted">${esc(x.resp.join(', '))}</span>` : ''}<span class="grow"></span><button class="pxfrom" data-a="ameet" data-mid="${m.id}">${ic('users', 'sm')}Riunione «${esc(meetLabel(m))}»</button></div></div>`).join('');
   const db = $('#pDecs', el); if (db._h !== dh) { db.innerHTML = dh; db._h = dh; }
 }
-async function moveAct(key, st, pid) {
+export async function moveAct(key, st, pid) {
   const x = findAct(key, pid);
   if (!x || x.st === st || !store.canWrite()) return;
   if (x.m) await setActState(x.m.id, x.a.id, st);
-  else store.update(x.n.id, d => { d.st = st; });
+  else { await store.update(x.n.id, d => { d.st = st; }); syncPactTask(x.n.id); }
   const l = AST.find(([k]) => k === st);
   toast(`«${(x.a.t || '').slice(0, 40)}» → ${l ? l[1] : st}`);
 }
@@ -1402,28 +1617,64 @@ async function dropAct(key, { st, before }, pid) {
   if (JSON.stringify(order) !== JSON.stringify(keys) || !(store.get(pid).d.aord || []).length) store.update(pid, d => { d.aord = order; });
   if (x.st !== st) await moveAct(key, st, pid);
 }
-function editAct(key, pid) {
-  const x = findAct(key, pid);
-  if (!x || !x.n) return;
+function newAct(pid, st) { if (store.canWrite()) editAct(null, pid, st || 'todo'); }
+function editAct(key, pid, newSt) {
+  const x = key ? findAct(key, pid) : { a: {}, st: newSt, n: null, isNew: true };
+  if (!x || (!x.n && !x.m && !x.isNew)) return;
   const a = x.a;
-  const el = sheet(`<h3>Azione del progetto</h3>
-    <label class="flab" for="paT">Azione</label><textarea class="field-in" id="paT" rows="2">${esc(a.t || '')}</textarea>
-    <label class="flab" for="paR">Responsabili (separati da virgola)</label><input class="field-in" id="paR" list="paRub" value="${esc((a.resp || []).join(', '))}" autocomplete="off">
-    <datalist id="paRub">${[ME, ...rubrica()].map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+  // 3.17.2: anche le azioni delle riunioni si modificano qui (titolo, dettagli, responsabili, data, stato).
+  const el = sheet(`<h3>${x.isNew ? 'Nuova azione' : x.m ? 'Azione dalla riunione' : 'Azione del progetto'}</h3>
+    ${x.m ? `<p class="muted" style="font-size:12.5px">Dalla riunione «${esc(meetLabel(x.m))}»: le modifiche valgono anche lì e nell'attività collegata.</p>` : ''}
+    <label class="flab" for="paT">Azione (titolo)</label><textarea class="field-in" id="paT" rows="2">${esc(a.t || '')}</textarea>
+    <label class="flab" for="paDet">Dettagli</label><textarea class="field-in" id="paDet" rows="3" placeholder="facoltativi">${esc(a.det || '')}</textarea>
+    <label class="flab" for="paR">Responsabili</label><div class="field-in pkresp"><span id="paRC"></span><input id="paR" placeholder="Scrivi nome, azienda o email" autocomplete="off" enterkeyhint="done"></div>
     <label class="flab" for="paD">Data obiettivo</label><input class="field-in" type="date" id="paD" value="${esc(a.due || '')}">
     <label class="flab" for="paS">Stato</label><select class="field-in" id="paS">${AST.map(([k, l]) => `<option value="${k}" ${k === x.st ? 'selected' : ''}>${l}</option>`).join('')}</select>
-    <div class="row-end"><button class="btn ghost small mdanger" data-del>${ic('trash', 'sm')}Elimina</button><span class="grow"></span><button class="btn ghost" data-close>Annulla</button><button class="btn primary needs-net" data-ok>Salva</button></div>`, { label: 'Azione del progetto' });
-  $('[data-ok]', el).onclick = () => {
-    const t = $('#paT', el).value.trim();
+    <div class="row-end">${x.isNew || x.m ? '' : `<button class="btn ghost small mdanger" data-del>${ic('trash', 'sm')}Elimina</button>`}<span class="grow"></span><button class="btn ghost" data-close>Annulla</button><button class="btn primary needs-net" data-ok>${x.isNew ? 'Aggiungi' : 'Salva'}</button></div>`, { label: x.isNew ? 'Nuova azione' : 'Azione del progetto' });
+  // 3.17.0: responsabili scelti dalla rubrica unica; un nome nuovo apre il pop-up con email e azienda.
+  let R = [...(a.resp || [])];
+  const drawR = () => { $('#paRC', el).innerHTML = respChips(R); };
+  drawR();
+  personInput($('#paR', el), { onPick: n => { if (!R.includes(n)) R.push(n); drawR(); $('#paR', el).focus(); }, exclude: () => new Set(R) });
+  $('#paRC', el).addEventListener('click', e => { const b = e.target.closest('[data-rmresp]'); if (b) { R.splice(+b.dataset.rmresp, 1); drawR(); } });
+  $('#paR', el).addEventListener('keydown', e => { if (e.key === 'Backspace' && !e.target.value && R.length) { R.pop(); drawR(); } });
+  const save = () => {
+    let t = $('#paT', el).value.trim();
     if (!t) { toast('Scrivi l\'azione.'); return; }
-    const resp = [...new Set($('#paR', el).value.split(',').map(v => v.trim()).filter(Boolean).map(v => v.toLowerCase() === 'io' ? ME : v))];
-    store.update(x.n.id, d => { d.t = t; d.resp = resp; d.due = $('#paD', el).value || ''; d.st = $('#paS', el).value; });
+    let resp = [...R];
+    let due = $('#paD', el).value || '';
+    const st = $('#paS', el).value;
+    let det = $('#paDet', el).value.trim();
+    if (x.m) {
+      editMeetAct(x.m.id, x.a.id, { t, det, resp, due });
+      if (st !== x.st) setActState(x.m.id, x.a.id, st);
+      closeOverlay();
+      return;
+    }
+    if (x.isNew) {
+      // Come prima nella riga: «@nome» e una data scritti nel testo diventano responsabile e data obiettivo.
+      const p = parseActionText(t);
+      if (p.t) t = p.t;
+      resp = [...new Set([...resp, ...(p.resp || [])])];
+      if (!due && p.due) due = p.due;
+      const sh = shortTitle(t);
+      if (sh !== t) { det = [t, det].filter(Boolean).join('\n'); t = sh; }
+      syncPactTask(store.create('pact', pid, { t, det, resp, due, st }));
+      const l = AST.find(([k]) => k === st);
+      toast(`Azione aggiunta in «${l ? l[1] : st}»${resp.length ? ' · ' + resp.join(', ') : ''}${due ? ' · obiettivo ' + fmtDue(due) : ''}`);
+    } else { store.update(x.n.id, d => { d.t = t; d.det = det; d.resp = resp; d.due = due; d.st = st; }); syncPactTask(x.n.id); }
     closeOverlay();
   };
-  $('[data-del]', el).onclick = async () => {
+  $('[data-ok]', el).onclick = save;
+  $('#paT', el).addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); } });
+  if (x.isNew) setTimeout(() => $('#paT', el).focus(), 30);
+  const delB = $('[data-del]', el);
+  if (delB) delB.onclick = async () => {
     closeOverlay();
     if (!await confirmDialog('Eliminare l\'azione?', `«${esc(a.t || '')}» sarà eliminata.`, { ok: 'Elimina', danger: true })) return;
+    const tk = x.n.d.task && store.get(x.n.d.task);
     await store.trash(x.n.id);
-    toast('Azione eliminata', 'Annulla', () => store.restore(x.n.id));
+    if (tk && store.alive(tk)) await store.trash(tk.id);
+    toast('Azione eliminata (anche da Attività)', 'Annulla', () => { store.restore(x.n.id); if (tk) store.restore(tk.id); });
   };
 }

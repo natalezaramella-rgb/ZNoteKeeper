@@ -651,6 +651,8 @@ body.nt-dragging,body.nt-dragging *{cursor:grabbing!important}
 .tnav[aria-current="true"]{background:var(--accent-soft);color:var(--accent)}
 .tnav[aria-current="true"] .i{color:var(--accent)}
 .tnav .cnt,.tlrow .cnt{margin-left:auto;color:var(--muted);font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.tnav .cnt.late,.duetab.late{color:var(--danger)}
+.duetab[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .tnav.add{color:var(--accent);margin-top:4px}
 .tnav.add .i{color:var(--accent)}
 .tsec{font-size:12.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:16px 12px 6px}
@@ -762,6 +764,7 @@ button.chip.tag:hover{filter:brightness(.96)}
 .att-open .nm{font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .att-open .sz{color:var(--muted);font-size:12px;flex:none}
 .att-open:hover .nm{text-decoration:underline}
+a.att-open{color:inherit;text-decoration:none}
 .att-rm{width:34px;height:40px;display:grid;place-items:center;color:var(--muted)}
 .att-rm:hover{color:var(--danger)}
 .att-drop{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border:1.5px dashed var(--line);border-radius:12px;color:var(--muted);cursor:pointer;font-size:13.5px;min-height:44px}
@@ -840,9 +843,22 @@ button.chip.tag:hover{filter:brightness(.96)}
 .app.desk .pane-pside .pvseg{background:var(--surface)}
 .pvseg button{padding:5px 10px;border-radius:8px;font-weight:700;font-size:12.5px;color:var(--muted);min-height:32px}
 .pvseg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+/* 3.24.1: su PC la colonna Progetti è stretta (340 px): Elenco/Kanban solo icona, il titolo non finisce più sotto */
+.pvseg button{display:inline-flex;align-items:center;gap:5px}
+.app:not(.desk) .pvseg button .i{display:none}
+.app.desk .pane-pside .pvseg button{padding:5px 8px}
+.app.desk .pane-pside .pvseg .lbl{display:none}
+.topbar .apptitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 3.24.1: su PC le barre di formattazione vanno a capo invece di nascondere i pulsanti (le barre di scorrimento sono nascoste) */
+.app.desk .etools{flex-wrap:wrap;overflow-x:visible}
+.app.desk .mbar{flex-wrap:wrap}
+.app.desk .mbar .etools{flex-wrap:wrap;overflow-x:visible}
 .ptop{display:flex;flex-direction:column;gap:8px;padding:2px 12px 8px;flex:none}
 .pfindrow{display:flex;gap:6px;align-items:center}
-.pfindrow .tfind{max-width:none;flex:1}
+.pfindrow .tfind{max-width:none;flex:1 1 auto;min-width:0;width:auto}
+.pfindrow .tfind input{min-width:0}
+.pfindrow>.ib{flex:none}
+.phidbtn.on{color:var(--accent)}
 .ptags{display:flex;gap:6px;flex-wrap:wrap}
 .ptags .chip{font-size:12.5px;padding:4px 9px}
 .chip.tag .n{opacity:.7;font-weight:500;margin-left:2px}
@@ -907,7 +923,19 @@ button.chip.tag:hover{filter:brightness(.96)}
 /* dettaglio */
 .pform{max-width:900px}
 .app.desk .pane-pdetail:not(.pane-drawer) .pform{margin:0 auto}
-.pdescw{padding:0 0 6px}
+.pdescw{padding:0 0 6px;position:relative}
+.pdescw.clamp .pdesc.editor{max-height:6.4em;overflow:hidden}
+.pdescw.clamp.fade .pdesc.editor{-webkit-mask-image:linear-gradient(#000 60%,transparent);mask-image:linear-gradient(#000 60%,transparent)}
+.pdmore{display:inline-flex;align-items:center;gap:4px;font-size:13px;padding:2px 0;min-height:26px}
+.pdmore .i{transition:transform .15s}
+.pdmore.open .i{transform:rotate(180deg)}
+.ptagrow{margin:-4px 0 8px}
+.ptagrow #pTagChips{display:contents}
+.ptagrow input{flex:0 1 180px}
+.ptagrow .chip{font-size:12.5px}
+.ptagmore{font-size:13px;padding:3px 10px;min-height:26px;font-weight:700;cursor:pointer}
+.ptagmore .i{width:12px;height:12px}
+.ptagadd{width:28px;height:28px;border:1px dashed var(--line);border-radius:50%}
 .pdesc.editor{min-height:30px;padding:0 0 6px;font-size:15px;line-height:1.55;color:var(--ink)}
 .pdesc.editor h1{font-size:21px;margin:10px 0 4px}.pdesc.editor h2{font-size:18px;margin:10px 0 4px}.pdesc.editor h3{font-size:15.5px;margin:8px 0 4px}
 .pdescw .pdtools{display:none}
@@ -961,6 +989,7 @@ button.chip.tag:hover{filter:brightness(.96)}
 .ptask{display:flex;align-items:flex-start;gap:4px;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:2px 10px 2px 2px}
 .ptask .check{width:40px;height:40px;flex:none}
 .ptask .body{flex:1;min-width:0;padding:9px 0 8px;cursor:pointer}
+.ptclaude{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--muted);padding:2px 4px 6px;cursor:pointer}
 .ptask .t{font-weight:600;font-size:15px}
 .ptask .n{font-size:13px;color:var(--muted);margin-top:2px}
 .ptask .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
@@ -1066,3 +1095,29 @@ body.offline .app.desk .navscr.up{top:22px}
 /* Kanban scorrevoli su PC (2.4.4): barra orizzontale sottile visibile e trascinamento sullo sfondo */
 .app.desk .board,.app.desk .pxboard{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--muted) 60%,transparent) transparent}
 .app.desk .board.hgrab,.app.desk .pxboard.hgrab{cursor:grabbing;user-select:none;scroll-snap-type:none}
+
+/* 3.18.0: ultimo stato del progetto con versioni */
+.pstate h4 .pstmeta{text-transform:none;letter-spacing:0;font-weight:600;color:var(--muted)}
+.pstate h4 .ib{margin-left:auto;color:var(--muted)}
+.pstbox{border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--surface-2)}
+.pstbox:focus-within{border-color:var(--accent)}
+.pstbox .pdesc.editor{min-height:2.6em}
+.pstf{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px}
+.pstf .grow{flex:1}
+.psthist{display:grid;gap:8px;max-height:62vh;overflow:auto;margin-bottom:10px}
+.psth{border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+.psth summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px}
+.psth summary span{color:var(--muted)}
+.psth .pnsnip{margin:8px 0 4px}
+/* finestra «Condividi con un link» nell'app */
+.nbs h3{display:flex;align-items:center;gap:8px}
+.nbs-pick{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.nbs-pick label,.nbs-sw{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer}
+.nbs-pick small,.nbs-sw small,.nbs-lab small{display:block;color:var(--muted);font-size:12.5px;font-weight:400}
+.nbs-pick input,.nbs-sw input{margin-top:4px;accent-color:var(--accent)}
+.nbs-link{margin:12px 0}
+.nbs-lab{margin-bottom:6px}
+.nbs-row{display:flex;gap:8px;align-items:center}
+.nbs-row .field-in{flex:1;min-width:0;font-size:13px;min-height:40px;padding:8px 10px}
+.nbs-sw{margin:12px 0}
+.nbs-prog{color:var(--accent);min-height:1em;margin:0}

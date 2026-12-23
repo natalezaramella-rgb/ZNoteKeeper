@@ -23,6 +23,7 @@ export function url(path) {
 }
 
 export async function api(method, path, body, opts = {}) {
+  const used = session;
   const headers = { 'Accept': 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers['X-ZNK-Token'] = token;
@@ -44,7 +45,9 @@ export async function api(method, path, body, opts = {}) {
   try { json = await res.json(); } catch (e) { /* risposta vuota */ }
   if (!res.ok) {
     const err = new ApiError((json && json.message) || `Errore del server (${res.status}).`, res.status, json && json.code, json && json.data);
-    if (onAuth && ['znk_locked', 'znk_no_device', 'znk_disabled'].includes(err.code) && !opts.quiet) onAuth(err);
+    // Risposta in ritardo di una sessione già sostituita: non deve bloccare quella nuova.
+    const stale = err.code === 'znk_locked' && used !== session;
+    if (onAuth && !stale && ['znk_locked', 'znk_no_device', 'znk_disabled'].includes(err.code) && !opts.quiet) onAuth(err);
     throw err;
   }
   return json;

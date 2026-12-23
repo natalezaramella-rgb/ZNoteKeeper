@@ -38,7 +38,11 @@ class ZNK_REST
                     if (!empty($ctx['device']->scope)) {
                         return self::err('znk_scope', 'Questo collegamento vale solo per il widget o per l\'estensione.', 403);
                     }
-                    return call_user_func($cb, $req, $ctx);
+                    try {
+                        return call_user_func($cb, $req, $ctx);
+                    } catch (ZNK_Write_Exception $e) {
+                        return self::err('znk_db_write', 'Il database del sito non accetta scritture (forse è pieno): controlla lo spazio nel pannello dell\'hosting. Le note non sono state toccate.', 503);
+                    }
                 }
                 return call_user_func($cb, $req, null);
             },
@@ -799,7 +803,9 @@ class ZNK_REST
                 $f['kind'] = $kind;
             }
             $f['rev'] = (int) $cur->rev + 1;
-            $wpdb->update($t, $f, ['user_id' => $uid, 'id' => $id]);
+            if ($wpdb->update($t, $f, ['user_id' => $uid, 'id' => $id]) === false) {
+                return self::err('znk_db_write', 'Il database del sito non accetta scritture (forse è pieno): la modifica non è stata salvata.', 503);
+            }
         } else {
             $f += ['user_id' => $uid, 'id' => $id, 'kind' => $kind, 'created_at' => $now, 'rev' => 1];
             $f['kind'] = $kind;
@@ -807,7 +813,7 @@ class ZNK_REST
                 $f['data'] = '';
             }
             if ($wpdb->insert($t, $f) === false) {
-                return self::err('znk_db', 'Salvataggio non riuscito.', 500);
+                return self::err('znk_db_write', 'Il database del sito non accetta scritture (forse è pieno): la modifica non è stata salvata.', 503);
             }
         }
         $r = $wpdb->get_row($wpdb->prepare("SELECT * FROM $t WHERE user_id = %d AND id = %s", $uid, $id));
@@ -837,6 +843,9 @@ class ZNK_REST
             }
             $r = self::write_item((int) $ctx['user']->user_id, (string) $op['id'], $op);
             if (is_wp_error($r)) {
+                if ($r->get_error_code() === 'znk_db_write') {
+                    return $r; // inutile provare gli altri elementi
+                }
                 $d = $r->get_error_data();
                 $out[] = ['id' => $op['id'], 'error' => $r->get_error_code(), 'message' => $r->get_error_message(), 'current' => isset($d['current']) ? $d['current'] : null];
             } else {

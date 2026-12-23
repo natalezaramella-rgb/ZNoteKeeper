@@ -1,6 +1,8 @@
 // Icone (SVG inline).
 export const ICONS = {
   'check': '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  'globe': '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.5 5.3 3.5 8.5s-1.1 6.1-3.5 8.5c-2.4-2.4-3.5-5.3-3.5-8.5s1.1-6.1 3.5-8.5z"/>',
+  'sparkle': '<path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1-5.1-1.9 5.1-1.9z"/><path d="M18.5 16v4M16.5 18h4"/>',
   'star': '<path d="M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.8L12 16.9l-5.25 2.7 1-5.8L3.5 9.7l5.9-.9z"/>',
   'plus': '<path d="M12 5v14M5 12h14"/>',
   'back': '<path d="M15 5l-7 7 7 7"/>',
@@ -28,6 +30,7 @@ export const ICONS = {
   'sketch': '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M6.5 15c2.5-5 4.2-5 5.8-1.6s3.2 2.6 5.2-3.4"/>',
   'bell': '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
   'download': '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  'cols': '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.2 4.5v15M14.8 4.5v15"/>',
   'list': '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />',
   'ol': '<path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v5M3.8 14.2a1.4 1.4 0 0 1 2.5.9c0 1-2.5 2.2-2.5 3h2.6"/>',
   'todo': '<rect x="3.5" y="4" width="7" height="7" rx="2"/><path d="M5.2 7.6l1.4 1.4 2.4-2.6M14 7.5h7M3.5 14.5h7v6h-7zM14 17.5h7"/>',
@@ -49,6 +52,8 @@ export const ICONS = {
   'photo': '<rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l5-4 4 3 3-2 4 3"/>',
   'history': '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4h4M12 8v4.5l3 1.8"/>',
   'proj': '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18M8 13h4M8 16h7"/>',
+  'archive': '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/>',
+  'archiveoff': '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4M2.5 2.5l19 19"/>',
   'filter': '<path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/>',
   'eye': '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   'eyeoff': '<path d="M4 4l16 16M9.9 5.8A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.6 3.4M6.4 7.6C3.9 9.4 2.5 12 2.5 12S6 18.5 12 18.5c1.6 0 3-.4 4.2-1M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',

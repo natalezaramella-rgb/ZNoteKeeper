@@ -201,3 +201,18 @@
 .ckpib{text-align:left;cursor:pointer;font:inherit;color:inherit}
 .ckpib:hover{border-color:var(--accent)}
 @media (max-width:760px){.cgoalrow{grid-template-columns:1fr}}
+/* 3.25.0: doppioni e unione */
+.cdupb{display:flex;align-items:center;gap:8px;margin:2px 10px 6px;padding:8px 12px;border-radius:12px;background:var(--due-soft);color:var(--due);font-size:13px;text-align:left}
+.cdupb[hidden]{display:none}
+.cdupb span{flex:1;min-width:0}
+.cdupb b{white-space:nowrap}
+.mgbody{display:flex;flex-direction:column;gap:12px;max-height:60vh;overflow-y:auto;margin:10px 0}
+.mgrp{border:1px solid var(--line);border-radius:14px;padding:6px 8px}
+.mgrow{display:flex;align-items:center;gap:10px;padding:7px 4px;border-radius:10px;cursor:pointer}
+.mgrow:hover{background:var(--surface-2)}
+.mgrow input{flex:none;accent-color:var(--accent)}
+.mgrp .row-end{display:flex;align-items:center;gap:8px;padding:6px 4px 2px}
+.mgrp .row-end .grow{flex:1;font-size:12.5px}
+.mgpre .mgrp{margin-top:8px}
+.mgwarn{color:var(--due);font-size:13px}
+.mgwarn:empty{display:none}

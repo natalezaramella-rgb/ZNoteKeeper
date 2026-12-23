@@ -186,6 +186,20 @@ const folderName = id => { const f = id && store.get(id); return f && store.aliv
 /** Solo link web: un indirizzo scritto da altri non deve poter eseguire codice (javascript:, data:…). */
 const safeUrl = u => { try { const x = new URL(/^https?:\/\//i.test(u) ? u : 'https://' + String(u).replace(/^[a-z][a-z0-9+.-]*:\/*/i, '')); return /^https?:$/.test(x.protocol) ? x.href : null; } catch (e) { return null; } };
 const hostOf = u => { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https://' + u).hostname; } catch (e) { return u || ''; } };
+// 3.19.0: dominio di accesso (es. accounts.google.com → google.com, www.poste.it → poste.it, bbc.co.uk → bbc.co.uk).
+const SLD = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac', 'or', 'ne', 'go', 'gv', 'mil', 'nic', 'ltd', 'plc', 'gob']);
+export function domainOf(u) {
+  const h = String(hostOf(String(u || '').trim()) || '').toLowerCase().replace(/\.$/, '');
+  if (!h || /^[\d.]+$/.test(h) || h.includes(':') || !h.includes('.')) return h;
+  const p = h.split('.');
+  const n = p.length >= 3 && p[p.length - 1].length === 2 && SLD.has(p[p.length - 2]) ? 3 : 2;
+  return p.slice(-n).join('.');
+}
+const NODOM = '\u0000';
+let GROUP = (() => { try { return localStorage.getItem('znk-vgroup') !== '0'; } catch (e) { return true; } })();
+const GCLOSED = (() => { try { return new Set(JSON.parse(localStorage.getItem('znk-vgclosed')) || []); } catch (e) { return new Set(); } })();
+const saveGC = () => { try { localStorage.setItem('znk-vgclosed', JSON.stringify([...GCLOSED])); } catch (e) { /* */ } };
+const domKey = e => domainOf((e.d && e.d.url) || '') || NODOM;
 const live = () => [...V.entries.values()].filter(e => !e.row.trashed_at);
 function allTags() {
   const m = new Map();
@@ -643,6 +657,7 @@ export function renderList(el) {
       <div class="topbar">
         <button class="ib" data-v="drawer" data-only="phone" aria-label="Cartelle e viste">${ic('menu')}</button>
         <div class="grow" style="padding-left:6px"><div class="apptitle" id="vScope"></div></div>
+        <button class="ib vgtog" data-v="group" aria-label="Raggruppa per dominio" title="Raggruppa per dominio di accesso">${ic('globe')}</button>
         <button class="ib" data-v="selmode" aria-label="Seleziona più voci" title="Seleziona più voci">${ic('check')}</button>
         <button class="ib" data-v="lock" data-only="phone" aria-label="Blocca">${ic('lock')}</button>
         <button class="ib" data-only="desk" data-fold="list" aria-label="Nascondi elenco" title="Nascondi elenco dei secrets (Ctrl+\\)">${ic('panel')}</button>
@@ -658,6 +673,8 @@ export function renderList(el) {
       if (!b) return;
       if (b.dataset.v === 'open' && SEL) { const i = b.dataset.id; if (SEL.has(i)) SEL.delete(i); else SEL.add(i); paintRows(el); }
       else if (b.dataset.v === 'open') app.go({ view: 'vault', vent: b.dataset.id });
+      else if (b.dataset.v === 'group') { GROUP = !GROUP; try { localStorage.setItem('znk-vgroup', GROUP ? '1' : '0'); } catch (x) { /* */ } paintRows(el); }
+      else if (b.dataset.v === 'grp') { const g = b.dataset.g; if (SEL) { const ids = (el._grp && el._grp[g]) || []; const all = ids.every(x => SEL.has(x)); for (const x of ids) { if (all) SEL.delete(x); else SEL.add(x); } } else { if (GCLOSED.has(g)) GCLOSED.delete(g); else GCLOSED.add(g); saveGC(); } paintRows(el); }
       else if (b.dataset.v === 'selmode') { SEL = SEL ? null : new Set(); paintRows(el); }
       else if (b.dataset.v === 'selall') { const vis = el._vis || []; if (vis.every(x => SEL.has(x))) SEL.clear(); else for (const x of vis) SEL.add(x); paintRows(el); }
       else if (b.dataset.v === 'seldone') { SEL = null; paintRows(el); }
@@ -741,7 +758,17 @@ function paintRows(el) {
     tb.innerHTML = bar.map(([t, n]) => `<button class="chip tag ${TF.has(t) ? 'on' : ''}" data-v="tf" data-t="${esc(t)}" aria-pressed="${TF.has(t)}"${vtc(t)}>#${esc(t)}${n ? ` <span class="n">${n}</span>` : ''}</button>`).join('')
       + (TF.size ? `<button class="linkbtn" data-v="tfclear">Togli filtri</button>` : '') + `<button class="linkbtn" data-v="tags">Gestisci tag</button>`;
   }
-  const rows = base.filter(matches).sort((a, b) => titleOf(a).localeCompare(titleOf(b), 'it', { sensitivity: 'base' }));
+  const byTitle = (a, b) => titleOf(a).localeCompare(titleOf(b), 'it', { sensitivity: 'base' });
+  const rows = base.filter(matches).sort(byTitle);
+  // 3.19.0: raggruppati per dominio di accesso (senza indirizzo in fondo).
+  const groups = new Map();
+  if (GROUP) {
+    for (const e of rows) { const k = domKey(e); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); }
+    const keys = [...groups.keys()].sort((a, b) => (a === NODOM) - (b === NODOM) || a.localeCompare(b, 'it', { sensitivity: 'base' }));
+    rows.length = 0; for (const k of keys) rows.push(...groups.get(k));
+  }
+  const gt = $('[data-v="group"]', el);
+  if (gt) gt.setAttribute('aria-pressed', String(GROUP));
   const hint = $('#vHint', el);
   if (hint) {
     hint.hidden = !(searching || TF.size);
@@ -763,14 +790,26 @@ function paintRows(el) {
         + `<button class="ib" data-v="seldone" aria-label="Chiudi selezione">${ic('close')}</button>`;
     }
   }
-  box.innerHTML = rows.length ? rows.map(e => `
+  const rowHTML = e => `
     <div class="page-row ${e.row.id === cur && !SEL ? 'sel' : ''} ${SEL && SEL.has(e.row.id) ? 'vpicked' : ''}" data-v="open" data-id="${esc(e.row.id)}" ${SEL ? `role="checkbox" aria-checked="${SEL.has(e.row.id)}"` : ''}>
       ${SEL ? `<div class="vchk">${SEL.has(e.row.id) ? ic('check') : ''}</div>` : `<div class="vico">${ic(isMine(e) ? 'key' : 'inbox')}</div>`}
       <div class="pg"><div class="pt">${e.row.fav ? ic('star', 'vstar') : ''}${esc(titleOf(e))}</div>
         <div class="ps">${esc([e.d && e.d.user, e.d && e.d.url ? hostOf(e.d.url) : ''].filter(Boolean).join(' · ') || (e.err ? e.err : ''))}</div>
         ${searching ? (w => (w ? `<div class="vwhy">${esc(w)}</div>` : ''))(whyMatch(e)) : ''}
         <div class="vchips">${rowChips(e)}</div></div>
-    </div>`).join('') + '<div style="height:90px"></div>'
+    </div>`;
+  el._grp = {};
+  let body = '';
+  if (GROUP) {
+    for (const [k, list] of [...groups].sort((a, b) => (a[0] === NODOM) - (b[0] === NODOM) || a[0].localeCompare(b[0], 'it', { sensitivity: 'base' }))) {
+      el._grp[k] = list.map(e => e.row.id);
+      const open = searching || !GCLOSED.has(k) || list.some(e => e.row.id === cur);
+      const picked = SEL && list.every(e => SEL.has(e.row.id));
+      body += `<button class="vgrp" data-v="grp" data-g="${esc(k)}" aria-expanded="${open}">${SEL ? `<span class="vchk">${picked ? ic('check') : ''}</span>` : ic(k === NODOM ? 'key' : 'globe', 'sm')}<span class="vgn">${esc(k === NODOM ? 'Senza indirizzo' : k)}</span><span class="vcnt">${list.length}</span>${ic('chev', 'sm chev')}</button>`
+        + (open ? list.map(rowHTML).join('') : '');
+    }
+  } else body = rows.map(rowHTML).join('');
+  box.innerHTML = rows.length ? body + '<div style="height:90px"></div>'
     : `<div class="empty"><b>${filter || TF.size ? 'Nessun secret trovato' : sc === 'shared' ? 'Nessuna condivisione' : sc === 'trash' ? 'Cestino vuoto' : 'Nessun secret'}</b>${
       filter || TF.size ? 'Prova con altre parole o togli qualche tag. Puoi cercare per titolo, nome utente, sito, note, campi o #tag.'
         : sc === 'shared' ? 'Qui compaiono le voci che altri utenti del sito condividono con te.'

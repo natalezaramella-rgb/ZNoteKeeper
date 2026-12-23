@@ -108,6 +108,7 @@ class ZNK_Users
         ZNK_Mfa::delete_user($uid);
         ZNK_Claude::delete_user($uid);
         ZNK_Crm::delete_user($uid);
+        ZNK_Share::delete_user($uid);
     }
 
     public static function usage($user_id)

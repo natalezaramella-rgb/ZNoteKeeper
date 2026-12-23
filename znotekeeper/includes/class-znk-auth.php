@@ -3,6 +3,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+/** Il database del sito non ha accettato una scrittura indispensabile. */
+class ZNK_Write_Exception extends RuntimeException
+{
+}
+
 /**
  * Dispositivi collegati e sessioni di sblocco.
  *
@@ -94,10 +99,14 @@ class ZNK_Auth
     {
         global $wpdb;
         $s = ZNK_Secret::token(32);
-        $wpdb->update(ZNK_DB::t('devices'), [
+        $ok = $wpdb->update(ZNK_DB::t('devices'), [
             'session_hash' => ZNK_Secret::hash($s),
             'session_exp' => gmdate('Y-m-d H:i:s', time() + self::SESSION_TTL),
         ], ['id' => $dev->id]);
+        if (!$ok) {
+            // Database pieno o in sola lettura: una sessione non salvata verrebbe rifiutata alla chiamata dopo.
+            throw new ZNK_Write_Exception('sessione non salvata');
+        }
         return $s;
     }
 

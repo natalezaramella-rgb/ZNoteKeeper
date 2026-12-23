@@ -10,6 +10,7 @@ import { app } from './ctx.js';
 import * as L from './lock.js';
 import { manage as manageMfa } from './mfa.js';
 import { exportBackup, restoreBackup, exportMarkdown } from './transfer.js';
+import { importOneNote } from './onenote.js';
 import { unb64, b64, rand, aesEnc } from './crypto.js';
 import { scheduleLocalReminders } from './tasks.js';
 import * as Z from './zlock.js';
@@ -106,6 +107,7 @@ function paint(el) {
       <div class="sect"><h3>Backup ed esportazione</h3><div class="card">
         ${row('download', 'Backup cifrato', 'File .znk con tutto il tuo spazio, leggibile solo con la tua password.', btn('backup', 'Scarica'))}
         ${row('upload', 'Ripristina da backup', 'Aggiunge o sostituisce gli elementi presenti nel file.', btn('restore', 'Scegli file'))}
+        ${row('upload', 'Importa da OneNote', 'Porta un blocco appunti di OneNote nel Diario: sezioni, pagine e sottopagine, immagini, file allegati e disegni a mano. Sul PC Windows con OneNote desktop scarica lo script, fai clic destro › «Esegui con PowerShell» (oppure: <code>powershell -ExecutionPolicy Bypass -File onenote-esporta.ps1 -Blocco "Nome"</code>): crea un .zip in Download. Poi scegli qui quel file.', `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><a class="btn ghost small" href="${esc(CFG.assets)}tools/onenote-esporta.ps1" download="onenote-esporta.ps1">Scarica script</a>${btn('onenote', 'Scegli file', 'ghost needs-net')}</div>`)}
         ${row('md', 'Esportazione leggibile', 'Archivio .zip con pagine e attività in Markdown, immagini e disegni. Non cifrato.', btn('export-md', 'Esporta'))}
         ${row('trash', 'Cestino', 'Pagine, attività, sezioni e liste eliminate negli ultimi 30 giorni.', btn('trash', 'Apri'))}
       </div></div>
@@ -273,6 +275,7 @@ async function onClick(e) {
       case 'backup': exportBackup(); break;
       case 'restore': restoreBackup(); break;
       case 'export-md': exportMarkdown(); break;
+      case 'onenote': importOneNote(); break;
       case 'trash': app.go({ view: 'notes', section: 'v:trash', page: null }); break;
       case 'install': if (await app.install()) toast('ZNoteKeeper installata.'); paint(el); break;
       case 'unpair':

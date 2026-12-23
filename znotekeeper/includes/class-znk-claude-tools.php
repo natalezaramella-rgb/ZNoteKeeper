@@ -9,7 +9,8 @@ class ZNK_Claude_Err extends Exception
 
 /**
  * Dati dell'utente aperti per una sola richiesta di Claude.
- * Legge e decifra SOLO i tipi delle sezioni consentite: mai secret, access, vprefs, vfolder, blob, drawing.
+ * Legge e decifra SOLO i tipi delle sezioni consentite: mai secret, access, vprefs, vfolder, drawing.
+ * Gli allegati (blob) si aprono uno alla volta, solo se figli di un elemento leggibile (3.27.0).
  */
 class ZNK_Claude_Data
 {
@@ -22,6 +23,7 @@ class ZNK_Claude_Data
 
     public $uid;
     public $perms;
+    public $grant = 0;
     private $key;
     private $cache = [];
     private $settings = null;
@@ -185,6 +187,48 @@ class ZNK_Claude_Data
         return $r;
     }
 
+    /** Allegato cifrato, figlio di $parent, nel formato dell'app (Space.encBytes: b1. + iv | [lunghezza meta][meta][byte] | tag). */
+    public function save_blob($parent, array $meta, $bytes)
+    {
+        $id = self::uuid();
+        $m = wp_json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $iv = random_bytes(12);
+        $tag = '';
+        $ct = openssl_encrypt(pack('N', strlen($m)) . $m . $bytes, 'aes-256-gcm', $this->key, OPENSSL_RAW_DATA, $iv, $tag, $id, 16);
+        if ($ct === false) {
+            throw new ZNK_Claude_Err('Cifratura non riuscita.');
+        }
+        $r = ZNK_REST::write_item($this->uid, $id, ['kind' => 'blob', 'parent_id' => $parent, 'sort' => 0, 'data' => 'b1.' . base64_encode($iv . $ct . $tag)]);
+        if (is_wp_error($r)) {
+            throw new ZNK_Claude_Err($r->get_error_message());
+        }
+        return $id;
+    }
+
+    /** Apre un allegato che appartiene a $parent (già letto da una sezione consentita). */
+    public function read_blob($id, $parent)
+    {
+        global $wpdb;
+        $r = $wpdb->get_row($wpdb->prepare('SELECT data FROM ' . ZNK_DB::t('items') . " WHERE user_id = %d AND id = %s AND kind = 'blob' AND parent_id = %s AND purged = 0 AND deleted_at IS NULL", $this->uid, $id, $parent));
+        $raw = $r && is_string($r->data) && strpos($r->data, 'b1.') === 0 ? base64_decode(substr($r->data, 3), true) : false;
+        $pt = $raw !== false && strlen($raw) > 32 ? openssl_decrypt(substr($raw, 12, -16), 'aes-256-gcm', $this->key, OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, -16), (string) $id) : false;
+        if ($pt === false || strlen($pt) < 4) {
+            throw new ZNK_Claude_Err('Allegato non disponibile (eliminato o non leggibile).');
+        }
+        $n = unpack('N', $pt)[1];
+        $meta = json_decode(substr($pt, 4, $n), true);
+        if (!is_array($meta) || !empty($meta['z'])) {
+            throw new ZNK_Claude_Err('Allegato protetto dalla password dei segreti: non accessibile a Claude.');
+        }
+        return ['meta' => $meta, 'bytes' => (string) substr($pt, 4 + $n)];
+    }
+
+    /** Per i biglietti di caricamento e scaricamento. */
+    public function raw_key()
+    {
+        return $this->key;
+    }
+
     public static function uuid()
     {
         return wp_generate_uuid4();
@@ -252,7 +296,7 @@ class ZNK_Claude_Tools
                     'protocolVersion' => $v,
                     'capabilities' => ['tools' => new stdClass()],
                     'serverInfo' => ['name' => 'znotekeeper', 'title' => 'ZNoteKeeper', 'version' => ZNK_VERSION],
-                    'instructions' => 'ZNoteKeeper è lo spazio personale cifrato dell\'utente: Attività (elenchi stile Google Tasks), Progetti (con stato, note e azioni), Riunioni (appunti, decisioni, azioni) e Diario (pagine in Markdown organizzate in sezioni). Usa znk_panoramica per orientarti e znk_cerca per trovare qualcosa per parola.' . "\n\n" . 'PROGETTI = memoria di lavoro di Claude (come CLAUDE.md e i file .md di contesto). Quando l\'utente dice «leggi da ZNoteKeeper», «riprendi il progetto X», «guarda il progetto» o inizia a lavorare su un suo progetto: chiama progetto_contesto (il nome può essere approssimato; senza nome vale l\'ultimo progetto usato) e rispetta le Istruzioni che contiene. Quando dice «salva sul progetto», «annota», «ricordatelo», «registra la decisione», o alla fine di una sessione di lavoro: chiama progetto_salva scegliendo «dove» — decisione (scelta presa e motivo), diario (lavoro fatto e prossimi passi; predefinito), contesto (stato attuale e architettura, da tenere aggiornato), documento (tema a sé, per titolo), istruzioni (solo su richiesta esplicita). Descrizione e note dell\'utente sono sue: leggile ma non usarle per i tuoi appunti. Dopo aver salvato di\' in una riga dove hai salvato. Se il progetto non è chiaro, l\'errore elenca i candidati: chiedi all\'utente.' . "\n\n" . ' Se l\'utente ti chiede di leggere tutto ciò che ha un tag (es. #claude-agenti), usa znk_leggi_tag: restituisce in un colpo solo progetti, riunioni, attività e pagine del Diario con quel tag. Le date sono AAAA-MM-GG, le ore HH:MM, nel fuso del sito. «Io» indica l\'utente tra partecipanti e responsabili. Gli strumenti disponibili dipendono dai permessi scelti dall\'utente; i segreti non sono mai accessibili. Non ci sono strumenti per eliminare.',
+                    'instructions' => 'ZNoteKeeper è lo spazio personale cifrato dell\'utente: Attività (elenchi stile Google Tasks), Progetti (con stato, note e azioni), Riunioni (appunti, decisioni, azioni) e Diario (pagine in Markdown organizzate in sezioni). Usa znk_panoramica per orientarti e znk_cerca per trovare qualcosa per parola.' . "\n\n" . 'PROGETTI = memoria di lavoro di Claude (come CLAUDE.md e i file .md di contesto). Quando l\'utente dice «leggi da ZNoteKeeper», «riprendi il progetto X», «guarda il progetto» o inizia a lavorare su un suo progetto: chiama progetto_contesto (il nome può essere approssimato; senza nome vale l\'ultimo progetto usato) e rispetta le Istruzioni che contiene. Quando dice «salva sul progetto», «annota», «ricordatelo», «registra la decisione», o alla fine di una sessione di lavoro: chiama progetto_salva scegliendo «dove» — decisione (scelta presa e motivo), diario (lavoro fatto e prossimi passi; predefinito), contesto (stato attuale e architettura, da tenere aggiornato), documento (tema a sé, per titolo), istruzioni (solo su richiesta esplicita). Descrizione e note dell\'utente sono sue: leggile ma non usarle per i tuoi appunti. Dopo aver salvato di\' in una riga dove hai salvato. Se il progetto non è chiaro, l\'errore elenca i candidati: chiedi all\'utente.' . "\n\n" . 'ATTIVITÀ: quando crei o modifichi attività NON aggiungere tag (né nel campo «tag» né come #parola nel titolo o nelle note), a meno che l\'utente non lo chieda esplicitamente: i tag li mette l\'utente. Le attività di un progetto si creano con attivita_crea indicando «progetto» (vanno nell\'elenco «Progetti» con il riferimento al progetto): non creare un elenco per progetto.' . "\n\n" . 'ALLEGATI: per allegare un file (documento, zip, ecc.) a un progetto, attività, riunione o pagina usa allegato_aggiungi; gli zip e gli altri artefatti finiscono in galleria senza cifratura: dillo all\'utente quando lo fai. Quando leggi un elemento che ha «allegati» e l\'utente chiede specifiche, documenti o dettagli, guarda anche lì con allegato_scarica.' . "\n\n" . 'Se l\'utente ti chiede di leggere tutto ciò che ha un tag (es. #claude-agenti), usa znk_leggi_tag: restituisce in un colpo solo progetti, riunioni, attività e pagine del Diario con quel tag. Le date sono AAAA-MM-GG, le ore HH:MM, nel fuso del sito. «Io» indica l\'utente tra partecipanti e responsabili. Gli strumenti disponibili dipendono dai permessi scelti dall\'utente; i segreti non sono mai accessibili. Non ci sono strumenti per eliminare.',
                 ]);
             case 'ping':
                 return $ok(new stdClass());
@@ -280,14 +324,20 @@ class ZNK_Claude_Tools
         }
         $def = $defs[$name];
         $data = new ZNK_Claude_Data($ctx['user']->user_id, $ctx['key'], $ctx['perms']);
+        $data->grant = (int) $ctx['grant']->id;
         try {
             if ($def['sec']) {
                 $data->need($def['sec'], $def['rw'] === 'w');
             }
             $res = call_user_func([__CLASS__, 't_' . $name], $a, $data);
             ZNK_Claude::log($ctx, $name, $def['rw'], true);
+            $more = [];
+            if (is_array($res) && isset($res['_image'])) {
+                $more[] = $res['_image'];
+                unset($res['_image']);
+            }
             $txt = is_string($res) ? $res : wp_json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
-            return ['content' => [['type' => 'text', 'text' => $txt]], 'isError' => false];
+            return ['content' => array_merge([['type' => 'text', 'text' => $txt]], $more), 'isError' => false];
         } catch (ZNK_Claude_Err $e) {
             ZNK_Claude::log($ctx, $name, $def['rw'], false);
             return ['content' => [['type' => 'text', 'text' => $e->getMessage()]], 'isError' => true];
@@ -310,6 +360,7 @@ class ZNK_Claude_Tools
         $date = 'Data AAAA-MM-GG';
         $people = ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Nomi delle persone; «Io» è l\'utente.'];
         $tags = ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Tag senza #.'];
+        $ttags = ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Tag senza #. Solo se l\'utente lo chiede esplicitamente: di norma le attività create da Claude non hanno tag.'];
         $act = ['type' => 'object', 'properties' => ['testo' => $s('Cosa va fatto.'), 'responsabili' => $people, 'scadenza' => $s($date), 'dettagli' => $s('Righe di dettaglio facoltative.')], 'required' => ['testo']];
         $dec = ['type' => 'object', 'properties' => ['testo' => $s('La decisione presa.'), 'responsabili' => $people, 'dettagli' => $s('Righe di dettaglio facoltative.')], 'required' => ['testo']];
         $ast = $s('Stato dell\'azione.', ['enum' => array_keys(self::AST)]);
@@ -327,16 +378,25 @@ class ZNK_Claude_Tools
                 'props' => ['tag' => $s('Uno o più tag, con o senza #, separati da spazi o virgole (basta uno dei tag).'), 'attivita_completate' => ['type' => 'boolean', 'description' => 'Includi anche le attività completate (predefinito: no).'], 'sezioni' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => ['progetti', 'riunioni', 'attivita', 'diario']], 'description' => 'Limita ad alcune sezioni; vuoto = tutte quelle accessibili.']],
                 'req' => ['tag']],
 
+            'allegato_aggiungi' => ['title' => 'Aggiungi allegato', 'sec' => '', 'rw' => 'w',
+                'desc' => 'Allega un file a un progetto, a una nota del progetto, a un\'attività, a una riunione o a una pagina del Diario. I documenti (PDF, Office, testi, immagini) vengono cifrati nel database (max 10 MB); gli artefatti (zip, apk, exe e altri archivi o pacchetti, max 50 MB) vanno nella galleria di WordPress e nell\'elemento resta il link: NON sono cifrati, quindi non metterci dati riservati. COME: per un file su disco NON passare il contenuto: chiama lo strumento senza contenuto e ricevi un comando curl da eseguire nella shell per inviarlo. Per un breve testo usa «testo»; per file piccoli senza shell «contenuto_base64»; per un file già in galleria «file_galleria».',
+                'props' => ['a' => $s('A cosa allegare.', ['enum' => array_keys(ZNK_Claude_Files::OWNERS)]), 'id' => $s('Id dell\'elemento. Per un progetto va bene anche il nome, anche approssimato.'), 'nome' => $s('Nome del file con l\'estensione, es. specifiche.pdf.'), 'tipo' => $s('Predefinito: auto, in base all\'estensione. «documento» cifra nel database anche uno zip (max 10 MB), utile se contiene dati riservati.', ['enum' => ['auto', 'documento', 'artefatto']]), 'testo' => $s('Contenuto, per un file di testo breve.'), 'contenuto_base64' => $s('Contenuto in base64, solo per file piccoli.'), 'file_galleria' => $s('Id o indirizzo di un file già nella galleria di WordPress: si aggiunge solo il link.')],
+                'req' => ['a', 'id']],
+            'allegato_scarica' => ['title' => 'Scarica allegato', 'sec' => '', 'rw' => 'r',
+                'desc' => 'Scarica un allegato di un progetto, nota, attività, riunione o pagina (gli id sono in «allegati» nelle risposte degli strumenti di lettura). Restituisce un link: temporaneo (15 minuti) per i documenti cifrati, diretto per i file in galleria. Usalo quando l\'utente chiede il file o quando le specifiche di un progetto o di un\'attività stanno in un allegato. Con contenuto=true include subito il testo o l\'immagine, se piccoli.',
+                'props' => ['id' => $s('Id dell\'allegato.'), 'contenuto' => ['type' => 'boolean', 'description' => 'Includi il contenuto nella risposta (testi fino a 100 KB, immagini fino a 1,5 MB).']],
+                'req' => ['id']],
+
             'attivita_elenca' => ['title' => 'Elenca attività', 'sec' => 'tasks', 'rw' => 'r',
                 'desc' => 'Elenca le attività (stile Google Tasks) con elenco, scadenza, stella, tag, note e sotto-attività.',
                 'props' => ['elenco' => $s('Nome o id dell\'elenco; vuoto = tutti.'), 'stato' => $s('Predefinito: aperte.', ['enum' => ['aperte', 'completate', 'tutte']]), 'entro' => $s($date . ': solo attività con scadenza fino a questo giorno (comprese le scadute).'), 'tag' => $s('Solo attività con questo tag.')]],
             'attivita_crea' => ['title' => 'Crea attività', 'sec' => 'tasks', 'rw' => 'w',
-                'desc' => 'Crea una nuova attività. Senza elenco va nel primo elenco dell\'utente.',
-                'props' => ['titolo' => $s('Titolo dell\'attività.'), 'elenco' => $s('Nome o id dell\'elenco. Se il nome non esiste viene creato un nuovo elenco.'), 'note' => $s('Dettagli.'), 'scadenza' => $s($date), 'ora' => $s('Ora HH:MM (solo con scadenza).'), 'stella' => ['type' => 'boolean', 'description' => 'Segna come importante.'], 'tag' => $tags, 'sotto_attivita_di' => $s('Id dell\'attività di cui questa è una sotto-attività.'), 'progetto' => $s('Collega l\'attività a questo progetto (nome o id): la vedrà anche nella linguetta Attività del progetto.')],
+                'desc' => 'Crea una nuova attività. Senza elenco va nel primo elenco dell\'utente. Per le attività di un progetto indica «progetto» (non «elenco»): vanno tutte nell\'elenco «Progetti» con il riferimento al progetto; non creare un elenco per progetto. Le attività di un progetto e le sotto-attività non hanno tag propri (valgono quelli del progetto o dell\'attività principale).',
+                'props' => ['titolo' => $s('Titolo dell\'attività.'), 'elenco' => $s('Nome o id dell\'elenco. Se il nome non esiste viene creato un nuovo elenco (non usarlo per i progetti).'), 'note' => $s('Dettagli.'), 'scadenza' => $s($date), 'ora' => $s('Ora HH:MM (solo con scadenza).'), 'stella' => ['type' => 'boolean', 'description' => 'Segna come importante.'], 'tag' => $ttags, 'sotto_attivita_di' => $s('Id dell\'attività di cui questa è una sotto-attività.'), 'progetto' => $s('Collega l\'attività a questo progetto (nome o id): la vedrà anche nella linguetta Attività del progetto.')],
                 'req' => ['titolo']],
             'attivita_aggiorna' => ['title' => 'Aggiorna attività', 'sec' => 'tasks', 'rw' => 'w',
                 'desc' => 'Modifica un\'attività esistente: titolo, note, scadenza, stella, tag, elenco, oppure la segna completata / da fare. Indica solo i campi da cambiare.',
-                'props' => ['id' => $s('Id dell\'attività.'), 'titolo' => $s('Nuovo titolo.'), 'note' => $s('Nuove note (sostituiscono le precedenti).'), 'scadenza' => $s($date . '; stringa vuota per toglierla.'), 'ora' => $s('Ora HH:MM; stringa vuota per toglierla.'), 'completata' => ['type' => 'boolean'], 'stella' => ['type' => 'boolean'], 'tag' => $tags, 'elenco' => $s('Sposta in questo elenco (nome o id).')],
+                'props' => ['id' => $s('Id dell\'attività.'), 'titolo' => $s('Nuovo titolo.'), 'note' => $s('Nuove note (sostituiscono le precedenti).'), 'scadenza' => $s($date . '; stringa vuota per toglierla.'), 'ora' => $s('Ora HH:MM; stringa vuota per toglierla.'), 'completata' => ['type' => 'boolean'], 'stella' => ['type' => 'boolean'], 'tag' => $ttags, 'elenco' => $s('Sposta in questo elenco (nome o id).'), 'progetto' => $s('Collega al progetto (nome o id) e sposta nell\'elenco «Progetti»; stringa vuota per scollegare.')],
                 'req' => ['id']],
 
             'progetti_elenca' => ['title' => 'Elenca progetti', 'sec' => 'projects', 'rw' => 'r',
@@ -424,6 +484,8 @@ class ZNK_Claude_Tools
                 if ($p === '' || ($d['rw'] === 'w' && $p !== 'rw')) {
                     continue;
                 }
+            } elseif ($d['rw'] === 'w' && !in_array('rw', $perms, true)) {
+                continue;
             }
             $schema = ['type' => 'object', 'properties' => $d['props'] ? $d['props'] : new stdClass()];
             if (!empty($d['req'])) {
@@ -760,6 +822,9 @@ class ZNK_Claude_Tools
         if (!empty($d['proj'])) {
             $o['progetto_id'] = $d['proj'];
         }
+        if ($at = ZNK_Claude_Files::listed($d)) {
+            $o['allegati'] = $at;
+        }
         $o['modificata'] = self::upd($t);
         return $o;
     }
@@ -842,14 +907,25 @@ class ZNK_Claude_Tools
                 throw new ZNK_Claude_Err('Attività principale non trovata.');
             }
             $parent = $sub;
-        } else {
-            $parent = self::list_for(self::str($a, 'elenco', 120), $data);
         }
         $star = !empty($a['stella']);
-        $d = ['title' => $title, 'notes' => self::text($a, 'note'), 'star' => $star, 'starredAt' => $star ? (int) round(microtime(true) * 1000) : null, 'due' => $due, 'repeat' => ['every' => 'none'], 'tags' => self::tags($a)];
-        if (self::str($a, 'progetto') !== '' && $sub === '') {
-            $data->need('projects');
-            $d['proj'] = self::proj($a, $data)['id'];
+        // Le sotto-attività non hanno tag propri: valgono quelli dell'attività principale (niente doppioni).
+        $d = ['title' => $title, 'notes' => self::text($a, 'note'), 'star' => $star, 'starredAt' => $star ? (int) round(microtime(true) * 1000) : null, 'due' => $due, 'repeat' => ['every' => 'none'], 'tags' => $sub === '' ? self::tags($a) : [], 'by' => 'claude'];
+        if ($sub === '') {
+            if (self::str($a, 'progetto') !== '') {
+                // Attività di un progetto: sempre nell'elenco «Progetti», con il riferimento al progetto.
+                $data->need('projects');
+                $d['proj'] = self::proj($a, $data)['id'];
+                $d['tags'] = [];
+                $parent = self::proj_list($data);
+            } else {
+                $lp = self::list_or_proj(self::str($a, 'elenco', 120), $data);
+                $parent = $lp['list'];
+                if ($lp['proj']) {
+                    $d['proj'] = $lp['proj'];
+                    $d['tags'] = [];
+                }
+            }
         }
         $id = self::new_task($data, $parent, $d, $due);
         $all = $data->all('tasks');
@@ -891,8 +967,22 @@ class ZNK_Claude_Tools
             $d->starredAt = $d->star ? (int) round(microtime(true) * 1000) : null;
             $touch = true;
         }
+        $all0 = $data->all('tasks');
+        $isSub = !empty($it['parent']) && isset($all0[$it['parent']]) && $all0[$it['parent']]['kind'] === 'task';
         if (array_key_exists('tag', $a)) {
-            $d->tags = self::tags($a);
+            $d->tags = $isSub || !empty($d->proj) ? [] : self::tags($a);
+            $touch = true;
+        }
+        if (array_key_exists('progetto', $a) && !$isSub) {
+            if (self::str($a, 'progetto') === '') {
+                $d->proj = null;
+            } else {
+                $data->need('projects');
+                $d->proj = self::proj($a, $data)['id'];
+                $d->tags = [];
+                $plain['parent_id'] = self::proj_list($data);
+                $plain['sort'] = self::first_sort(self::children($all0, $plain['parent_id'], 'task'));
+            }
             $touch = true;
         }
         if (array_key_exists('completata', $a)) {
@@ -902,7 +992,7 @@ class ZNK_Claude_Tools
             }
             $plain['completed'] = $done;
         }
-        if (self::str($a, 'elenco') !== '') {
+        if (self::str($a, 'elenco') !== '' && !isset($plain['parent_id'])) {
             $plain['parent_id'] = self::list_for(self::str($a, 'elenco', 120), $data);
             $plain['sort'] = self::first_sort(self::children($data->all('tasks'), $plain['parent_id'], 'task'));
         }
@@ -1120,6 +1210,9 @@ class ZNK_Claude_Tools
         $flags = self::task_flags($data);
         $o = ['id' => $p['id'], 'titolo' => self::title($p), 'descrizione' => self::clip(isset($p['d']['desc']) ? $p['d']['desc'] : '', 20000), 'campi' => self::field_values($p['d'], $fields)];
         $o['tag'] = self::proj_tags($p, $data);
+        if ($at = ZNK_Claude_Files::listed($p['d'])) {
+            $o['allegati'] = $at;
+        }
         $notes = [];
         $cl = ['istruzioni' => null, 'contesto' => null, 'documenti' => [], 'decisioni' => [], 'diario' => []];
         foreach (self::pnotes($p, $data) as $n) {
@@ -1128,6 +1221,9 @@ class ZNK_Claude_Tools
             $x = ['id' => $n['id'], 'tipo' => self::PK[$k], 'titolo' => isset($d['t']) ? $d['t'] : '', 'autore' => self::by($d), 'creato' => self::local($n['created'] . ' UTC'), 'modificato' => self::upd($n)];
             if (!empty($d['md'])) {
                 $x['testo'] = self::clip($d['md'], in_array($k, ['istr', 'ctx', 'doc'], true) ? 40000 : 8000);
+            }
+            if ($at = ZNK_Claude_Files::listed($d)) {
+                $x['allegati'] = $at;
             }
             if ($k === 'todo') {
                 $x['fatto'] = !empty($d['done']);
@@ -1413,28 +1509,49 @@ class ZNK_Claude_Tools
         return $res;
     }
 
+    /** L'elenco «Progetti» delle Attività: lì vanno tutte le attività collegate a un progetto (mai un elenco per progetto). */
+    private static function proj_list(ZNK_Claude_Data $data)
+    {
+        $lists = $data->kind('tasks', 'list');
+        foreach ($lists as $l) {
+            if (!empty($l['d']['projList'])) {
+                return $l['id'];
+            }
+        }
+        $l = self::find($lists, 'Progetti', 'elenco', true);
+        if ($l) {
+            return $l['id'];
+        }
+        $lid = ZNK_Claude_Data::uuid();
+        $data->save($lid, 'list', ['title' => 'Progetti', 'projList' => true], ['parent_id' => null, 'sort' => self::last_sort($lists)]);
+        return $lid;
+    }
+
+    /** Elenco chiesto da Claude: se non esiste ma è il nome di un progetto, è un'attività del progetto (3.16.1). */
+    private static function list_or_proj($name, ZNK_Claude_Data $data)
+    {
+        if ($name !== '' && !self::find($data->kind('tasks', 'list'), $name, 'elenco', true) && $data->can('projects')) {
+            $hit = [];
+            foreach ($data->kind('projects', 'project') as $p) {
+                if ($p['id'] === $name || self::norm(self::title($p, '')) === self::norm($name)) {
+                    $hit[] = $p;
+                }
+            }
+            if (count($hit) === 1) {
+                return ['list' => self::proj_list($data), 'proj' => $hit[0]['id']];
+            }
+        }
+        return ['list' => self::list_for($name, $data), 'proj' => null];
+    }
+
     /** Crea un'attività vera (Attività › elenco «Progetti») collegata al progetto: è il «da fare» del progetto. */
     private static function proj_task($p, $title, $notes, ZNK_Claude_Data $data)
     {
         if (!$data->can('tasks', true)) {
             throw new ZNK_Claude_Err('Le cose da fare del progetto sono attività: serve il permesso di scrittura su Attività (ZNoteKeeper › Impostazioni › Claude › Permessi).');
         }
-        $lists = $data->kind('tasks', 'list');
-        $lid = null;
-        foreach ($lists as $l) {
-            if (!empty($l['d']['projList'])) {
-                $lid = $l['id'];
-            }
-        }
-        if (!$lid) {
-            $l = self::find($lists, 'Progetti', 'elenco', true);
-            $lid = $l ? $l['id'] : null;
-        }
-        if (!$lid) {
-            $lid = ZNK_Claude_Data::uuid();
-            $data->save($lid, 'list', ['title' => 'Progetti', 'projList' => true], ['parent_id' => null, 'sort' => self::last_sort($lists)]);
-        }
-        $d = ['title' => $title, 'notes' => $notes, 'star' => false, 'starredAt' => null, 'due' => null, 'repeat' => ['every' => 'none'], 'tags' => [], 'proj' => $p['id']];
+        $lid = self::proj_list($data);
+        $d = ['title' => $title, 'notes' => $notes, 'star' => false, 'starredAt' => null, 'due' => null, 'repeat' => ['every' => 'none'], 'tags' => [], 'proj' => $p['id'], 'by' => 'claude'];
         return self::new_task($data, $lid, $d, null);
     }
 
@@ -1666,6 +1783,9 @@ class ZNK_Claude_Tools
         $o['azioni'] = [];
         foreach ((isset($d['act']) && is_array($d['act']) ? $d['act'] : []) as $x) {
             $o['azioni'][] = self::meet_act_out($x, $flags);
+        }
+        if ($at = ZNK_Claude_Files::listed($d)) {
+            $o['allegati'] = $at;
         }
         $o['modificata'] = self::upd($m);
         return $o;
@@ -1942,6 +2062,9 @@ class ZNK_Claude_Tools
         if ($tg = self::tags_in(isset($p['d']['md']) ? $p['d']['md'] : '')) {
             $o['tag'] = $tg;
         }
+        if ($at = ZNK_Claude_Files::listed($p['d'])) {
+            $o['allegati'] = $at;
+        }
         $kids = self::tree($id, $all);
         if ($kids) {
             $o['note_dentro'] = $kids;
@@ -2017,6 +2140,27 @@ class ZNK_Claude_Tools
         }
         $data->save($it['id'], 'page', $d);
         return self::t_pagina_leggi(['id' => $it['id']], $data);
+    }
+
+    // ===================== Allegati =====================
+
+    public static function t_allegato_aggiungi($a, ZNK_Claude_Data $data)
+    {
+        $kind = self::str($a, 'a', 30);
+        $id = self::str($a, 'id', 300);
+        if ($id === '') {
+            throw new ZNK_Claude_Err('Indica l\'id dell\'elemento a cui allegare il file.');
+        }
+        if ($kind === 'progetto') {
+            $data->need('projects', true);
+            $id = self::proj(['progetto' => $id], $data)['id'];
+        }
+        return ZNK_Claude_Files::add($a, $data, $kind, $id);
+    }
+
+    public static function t_allegato_scarica($a, ZNK_Claude_Data $data)
+    {
+        return ZNK_Claude_Files::get($a, $data);
     }
 
     // ===================== Panoramica e ricerca =====================
@@ -2277,6 +2421,9 @@ class ZNK_Claude_Tools
         if (!empty($n['testo'])) {
             $h .= $bullet ? "\n  " . self::indent($n['testo'], '  ') : "\n\n" . trim($n['testo']);
         }
+        if (!empty($n['allegati'])) {
+            $h .= ($bullet ? "\n  " : "\n\n") . ZNK_Claude_Files::md($n['allegati']);
+        }
         return $h;
     }
 
@@ -2295,6 +2442,9 @@ class ZNK_Claude_Tools
         }
         if (!empty($o['tag'])) {
             $meta[] = '**Tag:** #' . implode(' #', $o['tag']);
+        }
+        if (!empty($o['allegati'])) {
+            $meta[] = ZNK_Claude_Files::md($o['allegati']);
         }
         $meta[] = '**Modificato:** ' . $o['modificato'] . ' · id `' . $o['id'] . '`';
         $out[] = implode("  \n", $meta);
@@ -2328,7 +2478,7 @@ class ZNK_Claude_Tools
                     $m[] = 'elenco «' . $t['elenco'] . '»';
                 }
                 $m[] = 'id `' . $t['id'] . '`';
-                return '- [' . ($t['completata'] ? 'x' : ' ') . '] ' . $t['titolo'] . ' — ' . implode(' · ', $m) . (!empty($t['note']) ? "\n  " . self::indent($t['note'], '  ') : '');
+                return '- [' . ($t['completata'] ? 'x' : ' ') . '] ' . $t['titolo'] . ' — ' . implode(' · ', $m) . (!empty($t['note']) ? "\n  " . self::indent($t['note'], '  ') : '') . (!empty($t['allegati']) ? "\n  " . ZNK_Claude_Files::md($t['allegati']) : '');
             }, $o['attivita']));
         }
         if ($cl['contesto'] && trim(isset($cl['contesto']['testo']) ? $cl['contesto']['testo'] : '') !== '') {
@@ -2385,6 +2535,9 @@ class ZNK_Claude_Tools
         }
         if (!empty($o['progetto'])) {
             $meta[] = '**Progetto:** ' . (isset($o['progetto']['titolo']) ? $o['progetto']['titolo'] : $o['progetto']['id']);
+        }
+        if (!empty($o['allegati'])) {
+            $meta[] = ZNK_Claude_Files::md($o['allegati']);
         }
         $meta[] = '**Modificata:** ' . $o['modificata'] . ' · id `' . $o['id'] . '`';
         $out[] = implode("  \n", $meta);
@@ -2497,6 +2650,9 @@ class ZNK_Claude_Tools
                 if (!empty($o['note'])) {
                     $l .= "\n  " . self::indent($o['note'], '  ');
                 }
+                if (!empty($o['allegati'])) {
+                    $l .= "\n  " . ZNK_Claude_Files::md($o['allegati']);
+                }
                 $by[$o['elenco'] ?: 'Senza elenco'][] = $l;
                 $count['attivita']++;
             }
@@ -2514,7 +2670,7 @@ class ZNK_Claude_Tools
                 $seen = array_merge($seen, $tg);
                 if (self::tag_hit($tg, $want)) {
                     $path = self::path($p, $all);
-                    $blocks['diario'][] = '### ' . self::title($p) . "\n\n" . ($path !== '' ? '**Dove:** ' . $path . "  \n" : '') . '**Modificata:** ' . self::upd($p) . ' · id `' . $p['id'] . "`\n\n" . trim(self::clip(isset($p['d']['md']) ? $p['d']['md'] : '', 30000));
+                    $blocks['diario'][] = '### ' . self::title($p) . "\n\n" . ($path !== '' ? '**Dove:** ' . $path . "  \n" : '') . '**Modificata:** ' . self::upd($p) . ' · id `' . $p['id'] . '`' . (($am = ZNK_Claude_Files::md(ZNK_Claude_Files::listed($p['d']))) !== '' ? "  \n" . $am : '') . "\n\n" . trim(self::clip(isset($p['d']['md']) ? $p['d']['md'] : '', 30000));
                     $count['diario']++;
                 }
             }

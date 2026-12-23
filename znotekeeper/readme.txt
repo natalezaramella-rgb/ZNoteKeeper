@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.14.0
+Stable tag: 3.28.1
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -185,6 +185,25 @@ Versione 2.0.0 («I miei secrets»):
   password dei segreti (quelli già presenti vengono richiusi al primo sblocco);
 - estensione Chrome 2.0.0: la ricerca trova anche note e tag.
 
+== Diario condiviso con un link ==
+
+Dal menu ⋯ di un diario: «Condividi con un link…». Chi ha il link apre il diario su /znotekeeper/condiviso/ senza account.
+* Due link: sola lettura e, se attivato, lettura e scrittura (spegnendolo il link di modifica smette subito di funzionare). «Cambia link» invalida quelli mandati; «Smetti di condividere» cancella la copia dal sito.
+* L'app del proprietario ricopia il diario cifrato con una chiave casuale che sta solo nel frammento # del link: il sito conserva testo cifrato e le impronte dei gettoni.
+* Le modifiche degli ospiti (testo, titoli, nuove pagine, sezioni e gruppi, immagini incollate) arrivano nel diario alla prima sincronizzazione dell'app del proprietario; ciò che eliminano finisce nel suo Cestino.
+
+== Persone e aziende doppie ==
+
+Dalla 3.25.0 ogni persona compare una volta sola: nomi scritti con maiuscole o accenti diversi («ludovica rossi» e «Ludovica Rossi») diventano da soli il nome della rubrica in riunioni, attività, azioni e progetti.
+
+Dalla 3.25.1 su PC le barre dei pulsanti non si sovrappongono più: in Progetti Elenco/Kanban sono due icone accanto al titolo, nelle Riunioni le scritte di «Termina» e «Invia report» spariscono quando lo spazio è poco, e le barre di formattazione vanno a capo invece di nascondere i pulsanti.
+
+Dalla 3.25.3, se il database del sito non accetta scritture (per esempio perché è pieno), l'app lo dice e si ferma, invece di sbloccarsi e ribloccarsi di continuo; il dispositivo resta ricordato.
+
+Dalla 3.26.0 l'importazione da OneNote pesa meno: le immagini vengono ridotte, i disegni a mano semplificati, e il PDF originale delle pagine scritte a mano è facoltativo. Prima di iniziare mostra il peso stimato, durante l'importazione lo spazio già usato, e si può interrompere. Vanno bene anche i file .zip già esportati; riesportando con il nuovo script, i disegni che sono note scritte a mano vengono trascritti in testo dal riconoscimento di Windows (sul PC, senza internet) e quelli incerti restano disegni.
+CRM › Contatti (e Aziende) mostra «possibili doppioni» quando ci sono persone con lo stesso nome anche a parole invertite o con la stessa email (aziende: stesso nome a parte S.r.l./S.p.A. o stessa P. IVA). «Controlla e unisci» le elenca: scegli il nome che resta e premi Unisci.
+Dal menu ⋯ di un contatto o di un'azienda: «Unisci con…». Unendo, riunioni, attività, azioni dei progetti, responsabili dei progetti, appuntamenti, opportunità e collegamenti alle aziende passano alla scheda che resta; i dati mancanti si completano, quelli diversi finiscono nelle note e il doppione va nel Cestino.
+
 == Disinstallazione ==
 
 Eliminando il plugin dalla pagina Plugin si cancellano tabelle e impostazioni (tutti i dati degli utenti).
@@ -302,3 +321,32 @@ diventate note. «Attività» mostra le attività vere collegate al progetto (d.
 progetto collegato. I vecchi «Da fare» dei progetti diventano attività collegate alla prima apertura dei Progetti.
 Connettore: progetto_salva dove=todo e progetto_nota_aggiungi tipo=todo creano attività collegate; attivita_crea accetta
 «progetto»; progetto_contesto elenca le attività collegate.
+
+Versione 3.15.0: pagina Progetti più compatta. Nella colonna di sinistra niente più elenco dei tag sotto la ricerca
+(si cerca ancora con #tag) e niente tag sulle righe dei progetti. Nella scheda del progetto i tag stanno subito sotto il
+titolo: i primi 5 per uso nell'insieme dei progetti, poi «…» per vederli tutti, e un + a destra per aggiungerne uno. La
+descrizione mostra solo le prime righe con «Espandi» (si apre da sola quando ci scrivi). Nel Kanban delle azioni la riga
+«Nuova azione» è sostituita da un + accanto al nome di ogni colonna: l'azione nasce in quello stato e si scrive in un
+pop-up (testo, responsabili, data obiettivo; @nome e una data nel testo valgono ancora).
+
+Versione 3.15.1: nel Kanban dei progetti le schede non mostrano più i tag (si vedono aprendo il progetto).
+
+Versione 3.15.2: nei Progetti tolto il chip degli stati nascosti (es. «Archiviato ✕») sotto la ricerca; al suo posto un'icona archivio barrata accanto all'imbuto: toccandola si tolgono la barra e i progetti negli stati nascosti diventano visibili, in Elenco e in Kanban; un altro tocco li nasconde di nuovo (scelta del dispositivo).
+
+Versione 3.16.0: le attività create da Claude (attivita_crea e cose da fare del progetto) sono marcate «di Claude» e nella schermata Attività restano nascoste finché non si spunta «Attività di Claude» nella colonna di sinistra (scelta sincronizzata, predefinito spento); quando sono visibili hanno il chip «Claude». Le attività create da Claude prima della 3.16.0 vengono riconosciute una volta sola dall'ora di creazione nel registro degli accessi. Le note della linguetta Claude dei progetti non diventano attività. Le azioni delle riunioni assegnate a «Io» restano attività normali.
+
+Versione 3.16.1: il connettore Claude mette sempre le attività di un progetto nell'elenco «Progetti» con il riferimento al progetto (anche se Claude indica come elenco il nome del progetto) e non dà tag alle sotto-attività; attivita_aggiorna accetta «progetto». Nella linguetta Attività del progetto le attività di Claude sono nascoste con la casella «Mostra le attività di Claude» (predefinito spento) e hanno il chip «Claude». Riordino una tantum: gli elenchi con il nome di un progetto cedono le attività di Claude a «Progetti» e, se vuoti, vanno nel cestino; le sotto-attività di Claude perdono i tag.
+
+Versione 3.16.2: le attività collegate a un progetto create da Claude non hanno tag propri (valgono quelli del progetto), anche quelle già create; la casella «Mostra le attività di Claude» del progetto aggiorna subito l'elenco.
+
+Versione 3.16.3: nelle istruzioni del connettore Claude la regola «nelle attività non aggiungere tag, salvo richiesta esplicita dell'utente; attività di progetto con «progetto», niente elenchi per progetto». I tag messi dall'utente nell'app restano liberi.
+
+Versione 3.26.3: connettore Claude, corretto il collegamento quando sullo stesso sito è attivo anche un altro connettore (WP MCP). ZNoteKeeper ha ora un'identità OAuth con percorso proprio (/wp-json/znk/v1) e risponde per primo ai soli suoi indirizzi /.well-known/, così Claude non finisce più sugli indirizzi di accesso dell'altro plugin.
+
+Versione 3.26.4: connettore Claude, se il database non riesce a salvare (per esempio quota piena) il rinnovo dell'accesso risponde «riprova più tardi» e il collegamento resta valido, invece di perdersi.
+
+Versione 3.27.0: allegati dal connettore Claude. Con allegato_aggiungi Claude allega file a progetti, note di progetto, attività, riunioni e pagine del Diario: i documenti (fino a 10 MB) sono cifrati nel database come quelli aggiunti dall'app; zip, apk e altri artefatti (fino a 50 MB) vanno nella galleria di WordPress e negli allegati resta il link. I file in galleria NON sono cifrati: hanno un nome con una parte casuale e la voce è privata, ma chi ha l'indirizzo può scaricarli. Con allegato_scarica Claude scarica gli allegati degli elementi che può leggere (link temporaneo di 15 minuti per quelli cifrati); progetti, attività, riunioni e pagine letti da Claude elencano i loro allegati. Allegati anche nelle Riunioni dell'app. Se il database supera il 90% della quota (opzione znk_db_quota_mb, predefinita 1024 MB, 0 = nessun controllo) i documenti da Claude vengono rifiutati invece di bloccare il sito.
+
+Versione 3.28.0: filtro «In scadenza» nelle Attività. Mostra da tutti gli elenchi, anche nascosti, le attività da fare già scadute o che scadono oggi o domani, dalla più vecchia. Su PC è nella colonna a sinistra sotto «Speciali», su telefono è il primo pulsante sopra le colonne; il numero è rosso se ce n'è almeno una già scaduta. Si combina con tag, Speciali e testo.
+
+Versione 3.28.1: attività ricorrenti. Completandone una, prima o dopo la scadenza, nasce la prossima con la data successiva; se è scaduta da più ricorrenze si passa alla prima da oggi in poi, così non nasce già scaduta. Vale anche per le attività collegate completate dal Kanban di un progetto o dal CRM. Riaprire e completare di nuovo una ricorrente non crea più doppioni.

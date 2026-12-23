@@ -195,7 +195,7 @@ export async function enableEmailRecovery(auth) {
 
 // ---------- sblocco ----------
 let localFails = 0;
-export function renderLock(root, { me, onUnlocked, offline }) {
+export function renderLock(root, { me, onUnlocked, offline, auto = true, notice = '' }) {
   const pin = me && me.device && me.device.pin;
   root.innerHTML = `<section class="screen lock full" data-screen="lock">
     <div class="logo">ZN</div>
@@ -227,6 +227,8 @@ export function renderLock(root, { me, onUnlocked, offline }) {
   if (!('ontouchstart' in window)) setTimeout(() => $('#pass', sec).focus(), 50);
   if (me && me.wait > 0) errEl.textContent = `Troppi tentativi errati: riprova tra ${Math.ceil(me.wait / 60)} minuti.`;
 
+  if (notice) errEl.textContent = notice;
+
   const busy = on => sec.classList.toggle('busy', on);
   const done = async (space, vault, ro, viaRemember = false) => {
     await afterUnlock(space, vault);
@@ -236,7 +238,7 @@ export function renderLock(root, { me, onUnlocked, offline }) {
     onUnlocked({ readonly: ro });
   };
   // Dispositivo ricordato: si apre senza password (non dopo un «Blocca» esplicito, che lo dimentica).
-  if (!offline) kv.get('rem').then(async rem => {
+  if (!offline && auto) kv.get('rem').then(async rem => {
     if (!rem) return;
     busy(true);
     try { const r = await rememberUnlock(); if (r) await done(r.space, r.vault, false, true); }
@@ -366,7 +368,8 @@ export async function rememberUnlock() {
     return { space, vault: r.vault };
   } catch (e) {
     // Un codice di verifica annullato o sbagliato non deve far dimenticare il dispositivo.
-    if (!isOffline(e) && !['znk_mfa_cancel', 'znk_mfa_bad', 'znk_wait'].includes(e.code)) { await kv.del('rem'); S.remembered = false; }
+    // Si dimentica solo se il sito lo rifiuta o la chiave locale non apre più: non per un guasto del sito.
+    if (!isOffline(e) && (e.code === 'znk_no_remember' || !e.status) && !['znk_mfa_cancel', 'znk_mfa_bad', 'znk_wait'].includes(e.code)) { await kv.del('rem'); S.remembered = false; }
     throw e;
   }
 }
