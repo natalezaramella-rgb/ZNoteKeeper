@@ -4,7 +4,7 @@
 // Tutto finisce in una Riunione (kind 'meeting', cifrata) con d.giro: un capitolo di appunti per progetto e le azioni
 // con x.proj, che compaiono nel Kanban del progetto e in Attività; dalla riunione si manda il report a tutti.
 import { ic } from './icons.js';
-import { $, esc, debounce, toast, fmtDay, pad, dayDiff, choose } from './ui.js';
+import { $, esc, debounce, toast, fmtDay, pad, dayDiff, sheet, closeOverlay } from './ui.js';
 import * as store from './store.js';
 import { app } from './ctx.js';
 import { projTagsOf } from './tags.js';
@@ -367,18 +367,39 @@ function addAct(quiet = false) {
   if (!quiet) inp.focus();
 }
 
-/** 3.20.3: aggiunge al giro un progetto dimenticato, subito dopo quello corrente, e lo apre. */
-async function addProject() {
+/** 3.20.5: aggiunge al giro un progetto dimenticato (con ricerca per nome o #tag e filtro per stato), subito dopo quello corrente. */
+function addProject() {
   saveCur();
   const inG = new Set(G().pids);
-  const off = p => !defaultStates().includes(stOf(p));
-  const list = projects.allProjects().filter(p => !inG.has(p.id)).sort((a, b) => Number(off(a)) - Number(off(b)) || ptitle(a).localeCompare(ptitle(b), 'it'));
-  if (!list.length) { toast('Tutti i progetti sono già nel giro.'); return; }
-  const pid = await choose('Aggiungi un progetto al giro', list.map(p => ({ label: ptitle(p), icon: 'proj', value: p.id, hint: [stOf(p), projTagsOf(p).slice(0, 3).map(t => '#' + t).join(' ')].filter(Boolean).join(' · ') })));
-  if (!pid || !L || L.mode !== 'giro') return;
-  await setG(g => { if (g.pids.includes(pid)) return; const i = g.pids.indexOf(g.cur); g.pids.splice(i + 1, 0, pid); });
-  go(pid);
-  toast('«' + ptitle(store.get(pid)) + '» aggiunto al giro');
+  const all = projects.allProjects().filter(p => !inG.has(p.id));
+  if (!all.length) { toast('Tutti i progetti sono già nel giro.'); return; }
+  const F = { q: '', states: new Set(defaultStates()) };
+  const el = sheet(`<h3>Aggiungi un progetto al giro</h3>
+    <label class="gfindtag">${ic('search', 'sm')}<input id="gApQ" type="search" placeholder="Cerca per nome o #tag" autocomplete="off" aria-label="Cerca un progetto"></label>
+    <div class="gchips gapst"></div>
+    <div class="gaplist"></div>`, { label: 'Aggiungi un progetto al giro' });
+  el.classList.add('gapsheet');
+  const draw = () => {
+    const terms = norm(F.q).split(/\s+/).filter(Boolean);
+    const vis = all.filter(p => F.states.has(stOf(p)) && terms.every(t => t.startsWith('#') ? projTagsOf(p).some(x => norm(x).startsWith(t.slice(1))) : norm(ptitle(p) + ' ' + projTagsOf(p).join(' ')).includes(t)));
+    $('.gapst', el).innerHTML = stateOpts().map(o => chip(F.states.has(o), esc(o || 'Senza stato'), `data-aps="${esc(o)}"`, ` <span class="n">${all.filter(p => stOf(p) === o).length}</span>`)).join('');
+    $('.gaplist', el).innerHTML = vis.slice(0, 80).map(p => `<button type="button" class="opt" data-apid="${p.id}">${ic('proj')}<span>${esc(ptitle(p))}<small>${esc([stOf(p), projTagsOf(p).slice(0, 3).map(t => '#' + t).join(' ')].filter(Boolean).join(' · '))}</small></span></button>`).join('')
+      || '<p class="muted gempty">Nessun progetto con questi filtri.</p>';
+  };
+  draw();
+  const q = $('#gApQ', el);
+  q.addEventListener('input', () => { F.q = q.value; draw(); });
+  el.addEventListener('click', async e => {
+    const c = e.target.closest('[data-aps]');
+    if (c) { const o = c.dataset.aps; F.states.has(o) ? F.states.delete(o) : F.states.add(o); draw(); return; }
+    const b = e.target.closest('[data-apid]'); if (!b) return;
+    const pid = b.dataset.apid;
+    closeOverlay();
+    if (!L || L.mode !== 'giro') return;
+    await setG(g => { if (g.pids.includes(pid)) return; const i = g.pids.indexOf(g.cur); g.pids.splice(i + 1, 0, pid); });
+    go(pid);
+    toast('«' + ptitle(store.get(pid)) + '» aggiunto al giro');
+  });
 }
 
 // ---------- 3. riepilogo ----------
