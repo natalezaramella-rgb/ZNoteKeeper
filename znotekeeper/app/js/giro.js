@@ -201,6 +201,9 @@ function saveCur() {
   }
   const nt = $('#gNt', L.el);
   if (nt && nt.dataset.pid === pid) saveNotes.flush(L.mid, pid, nt.value);
+  // 3.20.2: un'azione scritta ma non ancora aggiunta non si perde andando avanti o uscendo.
+  const at = $('#gAt', L.el);
+  if (at && at.value.trim() && at.dataset.pid === pid) { const t = at.value.trim(); addAct(true); toast('Azione aggiunta: «' + t.slice(0, 40) + '»'); }
 }
 const saveNotes = debounce((mid, pid, v) => {
   const m = store.get(mid); if (!m || !m.d || !m.d.giro) return;
@@ -293,7 +296,7 @@ function renderGiro() {
           <div id="gActs" class="gacts">${actsHTML(pid)}</div>
           <div class="gnewact">
             <label class="glab" for="gAt">Nuova azione</label>
-            <input id="gAt" placeholder="Cosa va fatto (anche «@Marco entro 12/1»)" autocomplete="off" enterkeyhint="done">
+            <input id="gAt" data-pid="${pid}" placeholder="Cosa va fatto (anche «@Marco entro 12/1»)" autocomplete="off" enterkeyhint="done">
             <div class="gchips gresp"><span class="muted">Assegna a</span><span id="gResp">${respHTML()}</span></div>
             <label class="gfindtag">${ic('plus', 'sm')}<input id="gRespIn" placeholder="Altra persona" autocomplete="off" aria-label="Assegna a un'altra persona"></label>
             <div class="gdue"><label for="gAd">Data obiettivo</label><input id="gAd" type="date"><button type="button" class="btn needs-net" data-g="addact">${ic('plus', 'sm')}Aggiungi</button></div>
@@ -349,9 +352,9 @@ function later() {
   const nx = ids.find(x => !G().done.includes(x) && x !== pid) || pid;
   go(nx);
 }
-function addAct() {
+function addAct(quiet = false) {
   const inp = $('#gAt', L.el), dd = $('#gAd', L.el);
-  const raw = inp.value.trim(); if (!raw) { inp.focus(); return; }
+  const raw = inp.value.trim(); if (!raw) { if (!quiet) inp.focus(); return; }
   const pa = meet.parseActionText(raw);
   const resp = [...new Set([...L.resp, ...(pa.resp || [])])];
   const pid = G().cur;
@@ -359,7 +362,7 @@ function addAct() {
   inp.value = ''; dd.value = '';
   L.resp = new Set(); $('#gResp', L.el).innerHTML = respHTML();
   $('#gActs', L.el).innerHTML = actsHTML(pid);
-  inp.focus();
+  if (!quiet) inp.focus();
 }
 
 // ---------- 3. riepilogo ----------
