@@ -199,6 +199,8 @@ async function enter({ readonly, fresh }) {
     try { await people.migrate(); } catch (e) { console.warn('migrazione della rubrica', e); }
     // 3.17.0: le aziende nate dalle Riunioni diventano «Rubrica (altro)», non clienti.
     try { await people.migrateRel(); } catch (e) { console.warn('tipo aziende', e); }
+    // 3.18.1: le azioni dei progetti compaiono anche in Attività › Progetti.
+    try { projects.syncAllPactTasks(); } catch (e) { console.warn('azioni dei progetti', e); }
     importInbox().catch(e => console.warn(e));
     if (crm.enabled()) crmShared.init().catch(e => console.warn('CRM', e));
     if (store.zOpen()) vault.ensureKeys().catch(e => console.warn('chiavi secrets', e));

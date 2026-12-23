@@ -14,7 +14,7 @@ import { attsHTML, attClick, bindDropZone } from './attach.js';
 import { tc, pickTagColor, manageTagColors, PALETTE, colorCss } from './tagcolor.js';
 import { allTagCounts, projTagsOf } from './tags.js';
 import { AST, actState, setActState, projMeetings, meetLabel, colorOf, ini, parseActionText, ME, editMeetAct, shortTitle } from './meet.js';
-import { toggle as toggleTask } from './tasks.js';
+import { toggle as toggleTask, plainDue } from './tasks.js';
 import { personInput, respChips } from './pick.js';
 
 // ---------- dati ----------
@@ -826,7 +826,43 @@ const TAB_PH = { nota: 'Titolo della nuova nota', todo: 'Nuova attività del pro
 const tabOf = n => (CL_KINDS[n.d.k] ? 'claude' : (n.d.k === 'todo' ? 'todo' : 'nota'));
 
 // ---------- attività collegate (3.13.1): la linguetta «Attività» mostra le attività vere con d.proj = id del progetto ----------
-export const projTasks = pid => store.all('task').filter(t => t.d && t.d.proj === pid).sort(store.bySort);
+// Le attività nate dalle azioni del progetto (d.pact) stanno già nel Kanban «Azioni»: qui non si ripetono.
+export const projTasks = pid => store.all('task').filter(t => t.d && t.d.proj === pid && !t.d.pact).sort(store.bySort);
+
+// ---------- 3.18.1: ogni azione del progetto (pact) è anche un'attività nell'elenco «Progetti» ----------
+const sameJ = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** Crea o aggiorna l'attività collegata all'azione: titolo, note, data, responsabili, completata. */
+export function syncPactTask(id) {
+  const n = store.get(id);
+  if (!n || !store.alive(n) || !store.canWrite()) return;
+  const d = n.d, done = d.st === 'done';
+  const due = d.due ? { date: d.due } : null;
+  const t = d.task ? store.get(d.task) : null;
+  if (!t) {
+    if (d.task) return; // l'attività è stata eliminata apposta: non si ricrea
+    const tid = store.create('task', projList(), { title: d.t || 'Azione', notes: d.det || '', star: false, due, repeat: { every: 'none' }, tags: [], proj: n.parent_id, pact: id, resp: d.resp || [], ...(d.by ? { by: d.by } : {}) },
+      { first: true, plain: { ...plainDue(due), ...(done ? { completed: true } : {}) } });
+    store.update(id, dd => { dd.task = tid; dd.tt = dd.t; dd.nt = dd.det || ''; });
+    return;
+  }
+  if (!store.alive(t)) return;
+  // Titolo e note cambiati a mano in Attività restano; data e responsabili seguono l'azione.
+  const nd = { ...t.d };
+  if (t.d.title === (d.tt ?? t.d.title) && t.d.title !== d.t) nd.title = d.t;
+  if ((t.d.notes || '') === (d.nt ?? (t.d.notes || '')) && (t.d.notes || '') !== (d.det || '')) nd.notes = d.det || '';
+  if (!sameJ(t.d.due, due)) nd.due = due;
+  if (!sameJ(t.d.resp || [], d.resp || [])) nd.resp = d.resp || [];
+  if (!sameJ(nd, t.d)) store.save(t.id, { d: nd, ...plainDue(due) });
+  if (!!t.completed !== done) store.batch([{ id: t.id, completed: done }]);
+  if (d.tt !== d.t || d.nt !== (d.det || '')) store.update(id, dd => { dd.tt = dd.t; dd.nt = dd.det || ''; });
+}
+/** All'avvio: le azioni ancora aperte senza attività (anche quelle create da Claude) la ricevono. */
+export function syncAllPactTasks() {
+  if (!store.canWrite()) return 0;
+  let n = 0;
+  for (const a of store.all('pact')) if (!a.d.task && a.d.st !== 'done' && store.alive(store.get(a.parent_id))) { syncPactTask(a.id); n++; }
+  return n;
+}
 // 3.16.1: anche nel progetto le attività create da Claude (d.by) restano nascoste finché non si accende l'interruttore.
 const showClTasks = () => !!store.settings().showClaudeProjTasks;
 const shownTasks = pid => projTasks(pid).filter(t => showClTasks() || t.d.by !== 'claude');
@@ -1399,7 +1435,7 @@ async function moveAct(key, st, pid) {
   const x = findAct(key, pid);
   if (!x || x.st === st || !store.canWrite()) return;
   if (x.m) await setActState(x.m.id, x.a.id, st);
-  else store.update(x.n.id, d => { d.st = st; });
+  else { await store.update(x.n.id, d => { d.st = st; }); syncPactTask(x.n.id); }
   const l = AST.find(([k]) => k === st);
   toast(`«${(x.a.t || '').slice(0, 40)}» → ${l ? l[1] : st}`);
 }
@@ -1563,10 +1599,10 @@ function editAct(key, pid, newSt) {
       if (!due && p.due) due = p.due;
       const sh = shortTitle(t);
       if (sh !== t) { det = [t, det].filter(Boolean).join('\n'); t = sh; }
-      store.create('pact', pid, { t, det, resp, due, st });
+      syncPactTask(store.create('pact', pid, { t, det, resp, due, st }));
       const l = AST.find(([k]) => k === st);
       toast(`Azione aggiunta in «${l ? l[1] : st}»${resp.length ? ' · ' + resp.join(', ') : ''}${due ? ' · obiettivo ' + fmtDue(due) : ''}`);
-    } else store.update(x.n.id, d => { d.t = t; d.det = det; d.resp = resp; d.due = due; d.st = st; });
+    } else { store.update(x.n.id, d => { d.t = t; d.det = det; d.resp = resp; d.due = due; d.st = st; }); syncPactTask(x.n.id); }
     closeOverlay();
   };
   $('[data-ok]', el).onclick = save;
@@ -1576,7 +1612,9 @@ function editAct(key, pid, newSt) {
   if (delB) delB.onclick = async () => {
     closeOverlay();
     if (!await confirmDialog('Eliminare l\'azione?', `«${esc(a.t || '')}» sarà eliminata.`, { ok: 'Elimina', danger: true })) return;
+    const tk = x.n.d.task && store.get(x.n.d.task);
     await store.trash(x.n.id);
-    toast('Azione eliminata', 'Annulla', () => store.restore(x.n.id));
+    if (tk && store.alive(tk)) await store.trash(tk.id);
+    toast('Azione eliminata (anche da Attività)', 'Annulla', () => { store.restore(x.n.id); if (tk) store.restore(tk.id); });
   };
 }

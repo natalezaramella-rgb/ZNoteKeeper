@@ -685,6 +685,13 @@ export function spawnRepeat(t) {
   return nextId;
 }
 
+/** 3.18.1: un'attività nata da un'azione del progetto (d.pact) completata o riaperta cambia anche lo stato dell'azione. */
+function pactDone(t, done) {
+  const n = t && t.d && t.d.pact && store.get(t.d.pact);
+  if (!n || !store.alive(n) || !store.canWrite()) return;
+  const st = done ? 'done' : (n.d.st === 'done' ? 'todo' : n.d.st);
+  if (st !== n.d.st) store.update(n.id, d => { d.st = st; });
+}
 export async function toggle(id) {
   if (!store.canWrite()) return;
   const t = store.get(id);
@@ -693,8 +700,10 @@ export async function toggle(id) {
   const ops = [{ id, completed: !was }];
   const nextId = was ? null : spawnRepeat(t);
   await store.batch(ops);
+  pactDone(t, !was);
   if (!was) toast(nextId ? `Completata. Prossima: ${fmtDay(store.get(nextId).d.due.date)}` : 'Attività completata', 'Annulla', () => {
     store.batch([{ id, completed: false }]);
+    pactDone(t, false);
     if (nextId) store.trash(nextId);
   });
 }
