@@ -308,10 +308,18 @@ class ZNK_App
         return !empty($m) || (bool) apply_filters('znk_login_needs_wp_login', false, $user);
     }
 
+    /** WP 2FA è attivo e chiede il codice da sé, sulla pagina in cui è avvenuto l'accesso. */
+    private static function wp_2fa_ready()
+    {
+        return has_action('wp_login', ['WP2FA\\Authenticator\\Login', 'wp_login']) !== false;
+    }
+
     /**
      * Pagina di accesso di ZNoteKeeper (/znotekeeper/login/): nome utente e
      * password del sito e «Accedi con Google», nello stile dell'app, senza
      * passare dalla pagina di accesso di WordPress.
+     * Chi ha la verifica in due passaggi del sito (plugin WP 2FA) scrive il
+     * codice subito dopo, su questo stesso indirizzo.
      * La verifica in due passaggi di ZNoteKeeper resta allo sblocco dello
      * spazio, solo per chi l'ha attivata.
      */
@@ -346,6 +354,10 @@ class ZNK_App
                 $err = 'Troppi tentativi errati: riprova tra un quarto d\'ora.';
             } elseif ($login === '' || $pass === '') {
                 $err = 'Inserisci nome utente (o email) e password.';
+            } elseif (substr($login, -14) === ' (ZNoteKeeper)') {
+                // Il gestore di password del browser ha proposto la voce salvata allo sblocco delle note.
+                $login = substr($login, 0, -14);
+                $err = 'Il browser ha inserito la password delle note: qui serve quella del sito.';
             } else {
                 // wp_authenticate passa dai filtri del sito (limiti ai tentativi di altri plugin compresi).
                 $user = wp_authenticate($login, $pass);
@@ -355,14 +367,15 @@ class ZNK_App
                     $err = in_array($code, ['invalid_username', 'invalid_email', 'incorrect_password', 'empty_username', 'empty_password'], true)
                         ? 'Nome utente o password non corretti.'
                         : wp_strip_all_tags($user->get_error_message());
-                } elseif (self::has_wp_2fa($user)) {
-                    // Il tuo utente ha la verifica in due passaggi del sito: si completa sulla pagina di WordPress.
+                } elseif (self::has_wp_2fa($user) && !self::wp_2fa_ready()) {
+                    // Un'altra verifica in due passaggi che non sa lavorare da qui: si completa sulla pagina di WordPress.
                     wp_safe_redirect(add_query_arg('redirect_to', rawurlencode($redirect), wp_login_url()));
                     exit;
                 } else {
                     delete_transient($key);
                     wp_set_auth_cookie($user->ID, !empty($_POST['rememberme']), is_ssl());
                     wp_set_current_user($user->ID);
+                    // Con WP 2FA l'esecuzione finisce qui: annulla la sessione appena aperta e mostra la richiesta del codice.
                     do_action('wp_login', $user->user_login, $user);
                     wp_safe_redirect($redirect);
                     exit;
