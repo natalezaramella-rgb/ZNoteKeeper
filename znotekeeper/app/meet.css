@@ -448,9 +448,21 @@ button.pxfrom:hover{text-decoration:underline}
 @media(max-width:600px){.gcard{width:150px}.gtop .lbl{display:none}.gsince{flex-basis:100%}.gbar .btn.ghost[data-g=later]{padding:0 10px}}
 @media(prefers-reduced-motion:reduce){.gprog i,.gmain{transition:none!important}}
 @media(max-width:600px){.gbar{flex-wrap:nowrap;gap:6px}.gbar .grow{display:none}.gbar .btn{padding:0 12px;font-size:14px}.gbar .gl{display:none}.gbar [data-g=next]{flex:1;justify-content:center}.gbar [data-g=later]{white-space:nowrap}}
-.fab.gfab{left:16px;right:auto;background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:0 10px 24px -10px rgba(0,0,0,.35)}
+.fab.gfab{left:16px;right:auto}
 @media(max-width:400px){.fab.gfab,.fab.gfab+.fab{padding:0 14px 0 12px;font-size:14px}}
 .app:not(.desk) .fab.gfab,.app.desk .fab.gfab{left:14px;right:auto}
 .gcard.gadd{width:auto;flex-direction:row;align-items:center;gap:6px;border-style:dashed;color:var(--muted)}
 .gapsheet{display:flex;flex-direction:column;gap:10px}.gapsheet .gaplist{display:flex;flex-direction:column;max-height:50vh;overflow:auto}
 .gtbtn{display:flex;align-items:center;gap:6px;border:0;background:none;color:inherit;padding:0;cursor:pointer;min-width:0;text-align:left;font:inherit}.gtbtn .i{opacity:.6;flex:none}
+/* 3.21.0 */
+.gstsel{position:relative;display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:2px 10px;border-radius:8px;background:var(--surface-2);border:1px solid var(--line);font-size:13px;font-weight:600;color:var(--ink)}
+.gstsel select{appearance:none;border:0;background:none;color:inherit;font:inherit;padding:0 2px;cursor:pointer}
+.gstsel:focus-within{outline:2px solid var(--accent)}
+.gprev{display:flex;flex-direction:column;gap:6px;background:var(--surface-2);border-radius:14px;padding:10px;margin-bottom:6px}
+.gprev .gact{background:var(--surface)}
+.gpc{font-size:12.5px;font-weight:700;color:var(--due)}.gpc.ok{color:var(--s2)}
+.gdec .gdi{width:30px;height:30px;flex:none;display:grid;place-items:center;color:var(--accent)}
+.gseg{display:flex;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:3px;align-self:flex-start}
+.gseg button{display:inline-flex;align-items:center;gap:5px;border:0;background:none;color:var(--muted);font:inherit;font-weight:600;font-size:14px;padding:6px 12px;border-radius:7px;cursor:pointer;min-height:36px}
+.gseg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.gnewact.isdec .gdue input,.gnewact.isdec .gdue label{display:none}

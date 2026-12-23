@@ -218,6 +218,13 @@ export function addMeetAct(mid, { t, det = '', resp = [], due = '', proj = '' })
   store.update(mid, d => { d.act = d.act || []; d.act.push(x); if (autoTask()) makeTask(m, x); });
   return x.id;
 }
+/** 3.21.0: aggiunge una decisione alla riunione (dal Giro progetti), legata al progetto. */
+export function addMeetDec(mid, { t, resp = [], proj = '' }) {
+  if (!store.canWrite()) return null;
+  const x = { id: nid(), t, det: '', resp: [...resp], src: null, ...(proj ? { proj } : {}) };
+  store.update(mid, d => { d.dec = d.dec || []; d.dec.push(x); });
+  return x.id;
+}
 export function newMeetingQuiet(extra = {}) {
   if (!store.canWrite()) return null;
   return store.create('meeting', null, { title: '', start: new Date().toISOString(), end: null, place: '', proj: '', people: [{ n: ME }], md: '', dec: [], act: [], ...extra });
@@ -279,7 +286,7 @@ export function renderSide(el) {
       <div class="topbar">
         <div class="grow" style="padding-left:10px"><div class="apptitle">Riunioni</div></div>
         <button class="ib" data-a="book" aria-label="Persone in rubrica" title="Persone in rubrica (nome, email, azienda)">${ic('users')}</button>
-        <button class="btn ghost small" data-a="giro" data-only="desk" title="Giro progetti: fai il punto sui progetti uno alla volta">${ic('proj', 'sm')}Giro progetti</button>
+        <button class="btn primary small" data-a="giro" data-only="desk" title="Giro progetti: fai il punto sui progetti uno alla volta">${ic('proj', 'sm')}Giro progetti</button>
         <button class="btn primary small needs-net" data-a="new" data-only="desk">${ic('plus', 'sm')}Nuova</button>
         <button class="ib" data-a="lock" data-only="phone" aria-label="Blocca">${ic('lock')}</button>
         <button class="ib" data-only="desk" data-fold="list" aria-label="Nascondi l'elenco" title="Nascondi l'elenco (Ctrl+\\)">${ic('panel')}</button>

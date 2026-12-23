@@ -4,7 +4,7 @@
 // Tutto finisce in una Riunione (kind 'meeting', cifrata) con d.giro: un capitolo di appunti per progetto e le azioni
 // con x.proj, che compaiono nel Kanban del progetto e in Attività; dalla riunione si manda il report a tutti.
 import { ic } from './icons.js';
-import { $, esc, debounce, toast, fmtDay, pad, dayDiff, sheet, closeOverlay, promptDialog } from './ui.js';
+import { $, $$, esc, debounce, toast, fmtDay, pad, dayDiff, sheet, closeOverlay, promptDialog } from './ui.js';
 import * as store from './store.js';
 import { app } from './ctx.js';
 import { projTagsOf } from './tags.js';
@@ -171,7 +171,7 @@ export function openGiro(mid) {
   const m = store.get(mid);
   if (!m || !m.d || !m.d.giro) return;
   layer();
-  Object.assign(L, { mode: 'giro', mid, closed: new Set(), resp: new Set(), stDraft: null });
+  Object.assign(L, { mode: 'giro', mid, closed: new Set(), resp: new Set(), stDraft: null, kind: 'act' });
   if (!G().cur || !G().pids.includes(G().cur)) setG(g => { g.cur = g.pids.find(p => !g.done.includes(p)) || g.pids[0]; });
   renderGiro();
 }
@@ -214,9 +214,41 @@ const saveNotes = debounce((mid, pid, v) => {
   store.update(mid, d => { d.giro.notes = { ...(d.giro.notes || {}), [pid]: v }; composeMd(d.giro, d); });
 }, 500);
 
-function sinceInfo(p) {
+/** La riunione precedente (giro o riunione del progetto) in cui si è parlato del progetto. */
+function prevMeeting(pid) {
   const m = M(), here = new Date(m.d.start || Date.now());
-  const prev = meet.projMeetings(p.id).filter(x => x.id !== m.id && new Date(x.d.start || 0) < here).sort((a, b) => String(b.d.start).localeCompare(String(a.d.start)))[0];
+  return meet.projMeetings(pid).filter(x => x.id !== m.id && new Date(x.d.start || 0) < here).sort((a, b) => String(b.d.start).localeCompare(String(a.d.start)))[0] || null;
+}
+const prevKeys = pid => { const pm = prevMeeting(pid); return new Set(pm ? meet.projItemsOf(pm, 'act', pid).map(a => pm.id + ':' + a.id) : []); };
+function actRow(x, mid) {
+  const done = x.st === 'done', a = x.a;
+  const late = a.due && !done && dayDiff(a.due) < 0;
+  const isNew = x.m && x.m.id === mid;
+  const meta = [(a.resp || []).join(', ') || 'nessuno', a.due ? (late ? 'scaduta ' : 'entro ') + fmtDay(a.due) : ''].filter(Boolean).join(' · ');
+  return `<div class="gact ${done ? 'done' : ''}">
+      <button type="button" class="gck ${late ? 'late' : ''} needs-net" data-g="ack" data-k="${esc(x.key)}" aria-label="${done ? 'Riapri' : 'Segna fatta'}: ${esc(a.t || '')}">${done ? ic('check', 'sm') : ''}</button>
+      <div class="gat"><div class="t">${esc(a.t || 'Azione')}</div><div class="m ${late ? 'late' : ''}">${esc(meta)}</div></div>
+      ${isNew ? '<span class="gnew">nuova</span>' : ''}</div>`;
+}
+/** 3.21.0: le azioni decise l'ultima volta, fatte e non fatte, in cima alla scheda. */
+function prevHTML(pid) {
+  const pm = prevMeeting(pid); if (!pm) return '';
+  const keys = prevKeys(pid); if (!keys.size) return '';
+  const xs = projects.projActs(pid).filter(x => keys.has(x.key));
+  if (!xs.length) return '';
+  const nd = xs.filter(x => x.st === 'done').length;
+  const sorted = [...xs.filter(x => x.st !== 'done'), ...xs.filter(x => x.st === 'done')];
+  return `<div class="gprev"><div class="glab"><span>Azioni dal punto del ${dm(pm.d.start)}</span><span class="gpc ${nd === xs.length ? 'ok' : ''}">${nd} di ${xs.length} fatte</span></div>
+    <div class="gacts">${sorted.map(x => actRow(x, L.mid)).join('')}</div></div>`;
+}
+function decsHTML(pid) {
+  const ds = meet.projItemsOf(M(), 'dec', pid);
+  if (!ds.length) return '';
+  return `<div class="glab"><span>Decisioni</span><span class="muted">${ds.length}</span></div>` + ds.map(x => `<div class="gact gdec"><span class="gdi">${ic('flag', 'sm')}</span><div class="gat"><div class="t">${esc(x.t)}</div>${(x.resp || []).length ? `<div class="m">${esc(x.resp.join(', '))}</div>` : ''}</div><span class="gnew">nuova</span></div>`).join('');
+}
+function sinceInfo(p) {
+  const m = M();
+  const prev = prevMeeting(p.id);
   const since = prev ? prev.d.start : null;
   const parts = [];
   const nn = store.children(p.id, 'pnote').filter(n => store.alive(n) && (!since || n.created_at > since));
@@ -241,19 +273,16 @@ function stripHTML() {
   }).join('') + `<button type="button" class="gcard gadd needs-net" data-g="addp" title="Aggiungi al giro un progetto dimenticato">${ic('plus', 'sm')}<b>Progetto</b></button>`;
 }
 function actsHTML(pid) {
-  const all = projects.projActs(pid);
-  const rows = all.filter(x => x.st !== 'done' || L.closed.has(x.key));
-  const mid = L.mid;
-  return rows.map(x => {
-    const done = x.st === 'done', a = x.a;
-    const late = a.due && !done && dayDiff(a.due) < 0;
-    const isNew = x.m && x.m.id === mid;
-    const meta = [(a.resp || []).join(', ') || 'nessuno', a.due ? (late ? 'scaduta ' : 'entro ') + fmtDay(a.due) : ''].filter(Boolean).join(' · ');
-    return `<div class="gact ${done ? 'done' : ''}">
-      <button type="button" class="gck ${late ? 'late' : ''} needs-net" data-g="ack" data-k="${esc(x.key)}" aria-label="${done ? 'Riapri' : 'Segna fatta'}: ${esc(a.t || '')}">${done ? ic('check', 'sm') : ''}</button>
-      <div class="gat"><div class="t">${esc(a.t || 'Azione')}</div><div class="m ${late ? 'late' : ''}">${esc(meta)}</div></div>
-      ${isNew ? '<span class="gnew">nuova</span>' : ''}</div>`;
-  }).join('') || '<p class="muted gempty">Nessuna azione aperta.</p>';
+  const pk = prevKeys(pid);
+  const rows = projects.projActs(pid).filter(x => !pk.has(x.key) && (x.st !== 'done' || L.closed.has(x.key)));
+  if (rows.length) return rows.map(x => actRow(x, L.mid)).join('');
+  return `<p class="muted gempty">${pk.size ? 'Nessun\'altra azione aperta.' : 'Nessuna azione aperta.'}</p>`;
+}
+/** 3.21.0: lo stato del progetto (campo delle colonne del Kanban) si cambia dalla scheda. */
+function stSelHTML(p) {
+  const f = projects.laneField(); if (!f) return '';
+  const v = stOf(p);
+  return `<label class="gstsel" title="Stato del progetto">${ic('flag', 'sm')}<select data-g="pst" data-id="${p.id}" class="needs-net" aria-label="Stato del progetto">${[...(f.opts || []), ''].map(o => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o || 'Senza stato')}</option>`).join('')}</select>${ic('chev', 'sm')}</label>`;
 }
 function respHTML() {
   const ppl = [...new Set([...(M().d.people || []).map(p => p.n), ...L.resp])];
@@ -282,7 +311,7 @@ function renderGiro() {
         <div class="gwho">
           <div class="gpos">Progetto ${ids.indexOf(pid) + 1} di ${ids.length}</div>
           <h1>${esc(ptitle(p))}</h1>
-          <div class="gchips">${tags.slice(0, 6).map(t => `<span class="chip tag"${tc(t)}>#${esc(t)}</span>`).join('')}${st ? `<span class="chip">${esc(st)}</span>` : ''}
+          <div class="gchips">${tags.slice(0, 6).map(t => `<span class="chip tag"${tc(t)}>#${esc(t)}</span>`).join('')}${stSelHTML(p)}
             <button type="button" class="linkbtn" data-g="openp" data-id="${pid}">${ic('proj', 'sm')}Apri il progetto</button></div>
         </div>
         <div class="gsince"><b>${esc(si.head)}</b><span>${esc(si.text)}</span></div>
@@ -295,14 +324,16 @@ function renderGiro() {
           <textarea id="gNt" data-pid="${pid}" rows="6" placeholder="Scrivi mentre parlate: finiscono nella riunione, sotto il nome del progetto, e nelle note del progetto quando chiudi il giro.">${esc((g.notes || {})[pid] || '')}</textarea>
         </div>
         <div class="gcol">
+          <div id="gPrev">${prevHTML(pid)}</div>
           <div class="glab"><span>Azioni aperte</span><span class="muted" id="gActN"></span></div>
           <div id="gActs" class="gacts">${actsHTML(pid)}</div>
-          <div class="gnewact">
-            <label class="glab" for="gAt">Nuova azione</label>
-            <input id="gAt" data-pid="${pid}" placeholder="Cosa va fatto (anche «@Marco entro 12/1»)" autocomplete="off" enterkeyhint="done">
-            <div class="gchips gresp"><span class="muted">Assegna a</span><span id="gResp">${respHTML()}</span></div>
+          <div id="gDecs" class="gacts">${decsHTML(pid)}</div>
+          <div class="gnewact ${L.kind === 'dec' ? 'isdec' : ''}">
+            <div class="gseg" role="group" aria-label="Cosa aggiungi"><button type="button" data-g="kind" data-k="act" aria-pressed="${L.kind !== 'dec'}">${ic('arrow', 'sm')}Azione</button><button type="button" data-g="kind" data-k="dec" aria-pressed="${L.kind === 'dec'}">${ic('flag', 'sm')}Decisione</button></div>
+            <input id="gAt" data-pid="${pid}" placeholder="${L.kind === 'dec' ? 'Cosa avete deciso' : 'Cosa va fatto (anche «@Marco entro 12/1»)'}" aria-label="${L.kind === 'dec' ? 'Nuova decisione' : 'Nuova azione'}" autocomplete="off" enterkeyhint="done">
+            <div class="gchips gresp"><span class="muted">${L.kind === 'dec' ? 'Responsabili' : 'Assegna a'}</span><span id="gResp">${respHTML()}</span></div>
             <label class="gfindtag">${ic('plus', 'sm')}<input id="gRespIn" placeholder="Altra persona" autocomplete="off" aria-label="Assegna a un'altra persona"></label>
-            <div class="gdue"><label for="gAd">Data obiettivo</label><input id="gAd" type="date"><button type="button" class="btn needs-net" data-g="addact">${ic('plus', 'sm')}Aggiungi</button></div>
+            <div class="gdue"><label for="gAd">Data obiettivo</label><input id="gAd" type="date"><button type="button" class="btn primary needs-net" data-g="addact">${ic('plus', 'sm')}Aggiungi</button></div>
           </div>
         </div>
       </div>
@@ -329,6 +360,8 @@ function refreshLive() {
   const s = $('#gStrip', L.el); if (s) s.innerHTML = stripHTML();
   const main = $('#gMain', L.el); if (!main) return;
   const a = $('#gActs', L.el); if (a) a.innerHTML = actsHTML(main.dataset.pid);
+  const pv = $('#gPrev', L.el); if (pv) pv.innerHTML = prevHTML(main.dataset.pid);
+  const dc = $('#gDecs', L.el); if (dc) dc.innerHTML = decsHTML(main.dataset.pid);
   stFlag();
 }
 function go(pid) {
@@ -361,10 +394,13 @@ function addAct(quiet = false) {
   const pa = meet.parseActionText(raw);
   const resp = [...new Set([...L.resp, ...(pa.resp || [])])];
   const pid = G().cur;
-  if (!meet.addMeetAct(L.mid, { t: pa.t, resp, due: dd.value || pa.due || '', proj: pid })) return;
+  if (L.kind === 'dec') {
+    if (!meet.addMeetDec(L.mid, { t: pa.t || raw, resp, proj: pid })) return;
+  } else if (!meet.addMeetAct(L.mid, { t: pa.t, resp, due: dd.value || pa.due || '', proj: pid })) return;
   inp.value = ''; dd.value = '';
   L.resp = new Set(); $('#gResp', L.el).innerHTML = respHTML();
   $('#gActs', L.el).innerHTML = actsHTML(pid);
+  $('#gDecs', L.el).innerHTML = decsHTML(pid);
   if (!quiet) inp.focus();
 }
 
@@ -505,6 +541,16 @@ function onClick(e) {
     case 'addact': addAct(); return;
     case 'addp': addProject(); return;
     case 'rename': rename(); return;
+    case 'kind': {
+      L.kind = b.dataset.k;
+      const box = $('.gnewact', L.el), inp = $('#gAt', L.el);
+      box.classList.toggle('isdec', L.kind === 'dec');
+      $$('.gseg button', L.el).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.k === L.kind)));
+      inp.placeholder = L.kind === 'dec' ? 'Cosa avete deciso' : 'Cosa va fatto (anche «@Marco entro 12/1»)';
+      inp.setAttribute('aria-label', L.kind === 'dec' ? 'Nuova decisione' : 'Nuova azione');
+      $('.gresp > .muted', L.el).textContent = L.kind === 'dec' ? 'Responsabili' : 'Assegna a';
+      inp.focus(); return;
+    }
     case 'ack': {
       const key = b.dataset.k, pid = G().cur;
       const x = projects.projActs(pid).find(y => y.key === key); if (!x) return;
@@ -525,8 +571,16 @@ function onInput(e) {
   if (t.id === 'gNt' && store.canWrite()) saveNotes(L.mid, t.dataset.pid, t.value);
 }
 function onChangeEv(e) {
-  if (!L || L.mode !== 'setup') return;
+  if (!L) return;
   const t = e.target;
+  if (t.dataset.g === 'pst' && L.mode === 'giro') {
+    const f = projects.laneField(); if (!f || !store.canWrite()) return;
+    const v = t.value, id = t.dataset.id;
+    store.update(id, d => { d.f = { ...(d.f || {}), [f.id]: v }; });
+    toast(`Stato: ${v || 'Senza stato'}`);
+    return;
+  }
+  if (L.mode !== 'setup') return;
   if (t.dataset.g === 'open') { L.onlyOpen = t.checked; L.preset = ''; renderSetup(); }
   if (t.dataset.g === 'skip') { t.checked ? L.skip.delete(t.dataset.id) : L.skip.add(t.dataset.id); renderSetup(); }
 }
