@@ -52,14 +52,22 @@ function dueChip(d) {
   const cls = diff < 0 ? 'late' : diff === 0 ? 'today' : '';
   return `<span class="chip ${cls}">${ic('cal')}${esc(fmtDay(d.due.date))}${d.due.time ? ' ' + esc(d.due.time) : ''}</span>`;
 }
-function nextDate(date, rep) {
+/** Data dopo «steps» ricorrenze, sempre contate dalla data di partenza (il 31 del mese resta il 31 dove esiste). */
+function nextDate(date, rep, steps = 1) {
   const d = parseDay(date);
-  const n = rep.n || 1;
+  const n = (rep.n || 1) * steps;
   if (rep.every === 'day') d.setDate(d.getDate() + n);
   if (rep.every === 'week') d.setDate(d.getDate() + 7 * n);
   if (rep.every === 'month') { const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); }
   if (rep.every === 'year') d.setFullYear(d.getFullYear() + n);
   return isoDay(d);
+}
+/** 3.28.1: la prossima ricorrenza non nasce già scaduta: se se ne sono saltate alcune, si passa alla prima da oggi in poi. */
+function followingDate(date, rep) {
+  const today = isoDay(new Date());
+  let k = 1, next = nextDate(date, rep, k);
+  while (next < today && k < 20000) next = nextDate(date, rep, ++k);
+  return next;
 }
 
 // ---------- tag e filtro ----------
@@ -712,10 +720,14 @@ document.addEventListener('keydown', e => {
 /** Attività ricorrente completata: crea subito la successiva (anche quando la completa Google Tasks). */
 export function spawnRepeat(t) {
   if (!(t.d.repeat && t.d.repeat.every && t.d.repeat.every !== 'none') || isSub(t)) return null;
+  // Riaperta e completata di nuovo: la successiva c'è già.
+  if (store.all('task').some(x => x.d.prev === t.id)) return null;
   const base = (t.d.due && t.d.due.date) || isoDay(new Date());
-  const due = { date: nextDate(base, t.d.repeat), time: t.d.due ? t.d.due.time : null };
+  const due = { date: followingDate(base, t.d.repeat), time: t.d.due ? t.d.due.time : null };
   const nextId = uuid();
-  const nd = { ...structuredClone(t.d), due, drawings: [], mail: null, g: null };
+  const nd = { ...structuredClone(t.d), due, drawings: [], mail: null, g: null, prev: t.id };
+  // L'azione del progetto o l'appuntamento del CRM riguardano solo questa volta.
+  delete nd.pact; delete nd.appt;
   store.save(nextId, { kind: 'task', parent_id: t.parent_id, sort: t.sort + 0.5, d: nd, ...plainDue(due), completed: false });
   for (const s of subs(t.id)) store.save(uuid(), { kind: 'task', parent_id: nextId, sort: s.sort, d: { ...structuredClone(s.d), due: null, g: null }, completed: false });
   return nextId;

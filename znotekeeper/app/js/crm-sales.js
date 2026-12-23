@@ -8,7 +8,7 @@ import * as people from './people.js';
 import { ro, go, norm, num, eur, eur2, fmtN, kEur, nid, addrOf, mapsUrl, coSections, coBadges, ctSections } from './crm-core.js';
 import { products, prodLabel, priceFor, listsFor } from './crm-catalog.js';
 import { sGet, ready as sharedReady } from './crm-shared.js';
-import { plainDue } from './tasks.js';
+import { plainDue, spawnRepeat } from './tasks.js';
 
 // ---------- costanti e aiuti ----------
 export const STAGES = [['Nuova', 's3'], ['Qualificata', 's6'], ['Offerta', 's4'], ['Trattativa', 's1'], ['Vinta', 's2'], ['Persa', 'muted']];
@@ -87,7 +87,7 @@ export function syncNextTask(id) {
   if (JSON.stringify(t.d.due || null) !== JSON.stringify(due)) nd.due = due;
   if ((t.d.co || '') !== (d.co || '')) nd.co = d.co || '';
   if (JSON.stringify(nd) !== JSON.stringify(t.d)) store.save(t.id, { d: nd, ...plainDue(due) });
-  if (!!t.completed !== done) store.batch([{ id: t.id, completed: done }]);
+  if (!!t.completed !== done) { if (done) spawnRepeat(store.get(t.id)); store.batch([{ id: t.id, completed: done }]); }
   if (d.ntt !== title) store.update(id, x => { x.ntt = title; });
 }
 /** All'avvio: i prossimi passi aperti senza attività la ricevono. */

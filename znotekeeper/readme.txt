@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.28.0
+Stable tag: 3.28.1
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -348,3 +348,5 @@ Versione 3.26.4: connettore Claude, se il database non riesce a salvare (per ese
 Versione 3.27.0: allegati dal connettore Claude. Con allegato_aggiungi Claude allega file a progetti, note di progetto, attività, riunioni e pagine del Diario: i documenti (fino a 10 MB) sono cifrati nel database come quelli aggiunti dall'app; zip, apk e altri artefatti (fino a 50 MB) vanno nella galleria di WordPress e negli allegati resta il link. I file in galleria NON sono cifrati: hanno un nome con una parte casuale e la voce è privata, ma chi ha l'indirizzo può scaricarli. Con allegato_scarica Claude scarica gli allegati degli elementi che può leggere (link temporaneo di 15 minuti per quelli cifrati); progetti, attività, riunioni e pagine letti da Claude elencano i loro allegati. Allegati anche nelle Riunioni dell'app. Se il database supera il 90% della quota (opzione znk_db_quota_mb, predefinita 1024 MB, 0 = nessun controllo) i documenti da Claude vengono rifiutati invece di bloccare il sito.
 
 Versione 3.28.0: filtro «In scadenza» nelle Attività. Mostra da tutti gli elenchi, anche nascosti, le attività da fare già scadute o che scadono oggi o domani, dalla più vecchia. Su PC è nella colonna a sinistra sotto «Speciali», su telefono è il primo pulsante sopra le colonne; il numero è rosso se ce n'è almeno una già scaduta. Si combina con tag, Speciali e testo.
+
+Versione 3.28.1: attività ricorrenti. Completandone una, prima o dopo la scadenza, nasce la prossima con la data successiva; se è scaduta da più ricorrenze si passa alla prima da oggi in poi, così non nasce già scaduta. Vale anche per le attività collegate completate dal Kanban di un progetto o dal CRM. Riaprire e completare di nuovo una ricorrente non crea più doppioni.

@@ -14,7 +14,7 @@ import { attsHTML, attClick, bindDropZone } from './attach.js';
 import { tc, pickTagColor, manageTagColors, PALETTE, colorCss } from './tagcolor.js';
 import { allTagCounts, projTagsOf } from './tags.js';
 import { AST, actState, setActState, projMeetings, projItemsOf, meetLabel, colorOf, ini, parseActionText, ME, editMeetAct, shortTitle } from './meet.js';
-import { toggle as toggleTask, plainDue } from './tasks.js';
+import { toggle as toggleTask, plainDue, spawnRepeat } from './tasks.js';
 import { personInput, respChips } from './pick.js';
 
 // ---------- dati ----------
@@ -896,7 +896,7 @@ export function syncPactTask(id) {
   if (!sameJ(t.d.due, due)) nd.due = due;
   if (!sameJ(t.d.resp || [], d.resp || [])) nd.resp = d.resp || [];
   if (!sameJ(nd, t.d)) store.save(t.id, { d: nd, ...plainDue(due) });
-  if (!!t.completed !== done) store.batch([{ id: t.id, completed: done }]);
+  if (!!t.completed !== done) { if (done) spawnRepeat(store.get(t.id)); store.batch([{ id: t.id, completed: done }]); }
   if (d.tt !== d.t || d.nt !== (d.det || '')) store.update(id, dd => { dd.tt = dd.t; dd.nt = dd.det || ''; });
 }
 /** All'avvio: le azioni ancora aperte senza attività (anche quelle create da Claude) la ricevono. */
