@@ -673,7 +673,8 @@ function onChange(e) {
   if (t.dataset.addresp !== undefined) { addResp(t); return; }
   const x = xOf(t);
   if (x && t.dataset.mst !== undefined) { setActState(id, x.xid, t.value).then(() => { const mm = store.get(id); if (mm && M) renderPanels(mm, true); }); return; }
-  if (x && t.dataset.due !== undefined) editX('act', x.xid, (it, d, m) => { it.due = t.value || ''; syncTask(m, it); });
+  // 3.17.1: dopo la scelta la data compare subito al posto di «Data obiettivo?» (il campo a fuoco bloccava il ridisegno).
+  if (x && t.dataset.due !== undefined) { editX('act', x.xid, (it, d, m) => { it.due = t.value || ''; syncTask(m, it); }); t.blur(); setTimeout(() => { const mm = M && store.get(M.id); if (mm) renderPanels(mm, true); }, 0); }
 }
 function onInput(e) {
   if (!M) return;
