@@ -453,3 +453,4 @@ button.pxfrom:hover{text-decoration:underline}
 .app:not(.desk) .fab.gfab,.app.desk .fab.gfab{left:14px;right:auto}
 .gcard.gadd{width:auto;flex-direction:row;align-items:center;gap:6px;border-style:dashed;color:var(--muted)}
 .gapsheet{display:flex;flex-direction:column;gap:10px}.gapsheet .gaplist{display:flex;flex-direction:column;max-height:50vh;overflow:auto}
+.gtbtn{display:flex;align-items:center;gap:6px;border:0;background:none;color:inherit;padding:0;cursor:pointer;min-width:0;text-align:left;font:inherit}.gtbtn .i{opacity:.6;flex:none}

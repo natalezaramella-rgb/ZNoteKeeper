@@ -4,7 +4,7 @@
 // Tutto finisce in una Riunione (kind 'meeting', cifrata) con d.giro: un capitolo di appunti per progetto e le azioni
 // con x.proj, che compaiono nel Kanban del progetto e in Attività; dalla riunione si manda il report a tutti.
 import { ic } from './icons.js';
-import { $, esc, debounce, toast, fmtDay, pad, dayDiff, sheet, closeOverlay } from './ui.js';
+import { $, esc, debounce, toast, fmtDay, pad, dayDiff, sheet, closeOverlay, promptDialog } from './ui.js';
 import * as store from './store.js';
 import { app } from './ctx.js';
 import { projTagsOf } from './tags.js';
@@ -139,6 +139,7 @@ function renderSetup() {
             <span class="gbadge ${n ? '' : 'z'}">${n ? n + (n === 1 ? ' aperta' : ' aperte') : 'nessuna azione'}</span></label>`;
         }).join('') || '<p class="muted gempty">Nessun progetto con questi filtri.</p>'}</div>
         <div class="gstart">
+          <label class="gname">Oggetto <input id="gObj" value="${esc(L.obj || '')}" placeholder="${esc('Giro progetti' + (L.name ? ' · ' + L.name : ''))}" autocomplete="off"></label>
           <label class="gname">Salva il giro come <input id="gName" value="${esc(L.name)}" placeholder="es. Team lunedì (facoltativo)" autocomplete="off"></label>
           <button type="button" class="btn primary gbig needs-net" data-g="start" ${inc.length ? '' : 'disabled'}>${ic('meet', 'sm')}Inizia il giro (${inc.length})</button>
         </div>
@@ -158,7 +159,7 @@ function startGiro() {
     store.update('settings', d => { d.giroPresets = [pr, ...(Array.isArray(d.giroPresets) ? d.giroPresets : []).filter(x => x.name !== name)].slice(0, 12); });
   }
   const mid = meet.newMeetingQuiet({
-    title: 'Giro progetti' + (name ? ' · ' + name : ''),
+    title: (($('#gObj', L.el) || {}).value || L.obj || '').trim() || ('Giro progetti' + (name ? ' · ' + name : '')),
     people: L.people.map(n => ({ n })),
     giro: { pids, done: [], later: [], cur: pids[0], notes: {}, upd: {}, open: true },
   });
@@ -269,7 +270,7 @@ function renderGiro() {
   const stMd = (p.d.state && p.d.state.md) || '';
   el.innerHTML = `
     <div class="gtop">
-      <div class="gtitle">${ic('meet')}<div><h2>${esc(M().d.title || 'Giro progetti')}</h2><p>${ndone} di ${ids.length} progetti fatti</p></div></div>
+      <div class="gtitle">${ic('meet')}<div><button type="button" class="gtbtn" data-g="rename" title="Cambia l'oggetto della riunione"><h2>${esc(M().d.title || 'Giro progetti')}</h2>${ic('pen', 'sm')}</button><p>${ndone} di ${ids.length} progetti fatti</p></div></div>
       <span class="grow"></span>
       <button type="button" class="btn ghost small" data-g="fine">${ic('list', 'sm')}<span class="lbl">Riepilogo</span></button>
       <button class="ib" data-g="close" aria-label="Esci: il giro resta da riprendere" title="Esci (Esc): riprendi dalla riunione">${ic('close')}</button>
@@ -402,6 +403,15 @@ function addProject() {
   });
 }
 
+async function rename() {
+  const m = M(); if (!m || !store.canWrite()) return;
+  const v = await promptDialog('Oggetto della riunione', { label: 'Oggetto', value: m.d.title || '', ok: 'Salva' });
+  if (!v) return;
+  const t = String(v.value || '').trim(); if (!t || t === m.d.title) return;
+  await store.update(L.mid, d => { d.title = t; });
+  const h = $('.gtbtn h2', L.el); if (h) h.textContent = t;
+}
+
 // ---------- 3. riepilogo ----------
 function showFine() {
   saveCur();
@@ -494,6 +504,7 @@ function onClick(e) {
     case 'resp': { const n = b.dataset.n; L.resp.has(n) ? L.resp.delete(n) : L.resp.add(n); $('#gResp', L.el).innerHTML = respHTML(); return; }
     case 'addact': addAct(); return;
     case 'addp': addProject(); return;
+    case 'rename': rename(); return;
     case 'ack': {
       const key = b.dataset.k, pid = G().cur;
       const x = projects.projActs(pid).find(y => y.key === key); if (!x) return;
@@ -508,7 +519,8 @@ function onInput(e) {
   if (!L) return;
   const t = e.target;
   if (t.id === 'gFindTag') { L.tagq = t.value; renderSetup(); return; }
-  if (t.id === 'gName') { L.name = t.value; return; }
+  if (t.id === 'gName') { L.name = t.value; const o = $('#gObj', L.el); if (o) o.placeholder = 'Giro progetti' + (t.value.trim() ? ' · ' + t.value.trim() : ''); return; }
+  if (t.id === 'gObj') { L.obj = t.value; return; }
   if (t.id === 'gSt') { stFlag(); return; }
   if (t.id === 'gNt' && store.canWrite()) saveNotes(L.mid, t.dataset.pid, t.value);
 }
