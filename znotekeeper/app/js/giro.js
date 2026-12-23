@@ -4,7 +4,7 @@
 // Tutto finisce in una Riunione (kind 'meeting', cifrata) con d.giro: un capitolo di appunti per progetto e le azioni
 // con x.proj, che compaiono nel Kanban del progetto e in Attività; dalla riunione si manda il report a tutti.
 import { ic } from './icons.js';
-import { $, esc, debounce, toast, fmtDay, pad, dayDiff } from './ui.js';
+import { $, esc, debounce, toast, fmtDay, pad, dayDiff, choose } from './ui.js';
 import * as store from './store.js';
 import { app } from './ctx.js';
 import { projTagsOf } from './tags.js';
@@ -235,7 +235,7 @@ function stripHTML() {
     const p = store.get(id), cur = id === g.cur, done = g.done.includes(id), later = (g.later || []).includes(id);
     return `<button type="button" class="gcard ${cur ? 'cur' : ''} ${done ? 'done' : ''}" data-g="jump" data-id="${id}" aria-current="${cur}">
       <small>${done ? ic('check', 'sm') + 'fatto' : cur ? 'ora' : later ? 'rimandato' : 'da fare'}</small><b>${esc(ptitle(p))}</b></button>`;
-  }).join('');
+  }).join('') + `<button type="button" class="gcard gadd needs-net" data-g="addp" title="Aggiungi al giro un progetto dimenticato">${ic('plus', 'sm')}<b>Progetto</b></button>`;
 }
 function actsHTML(pid) {
   const all = projects.projActs(pid);
@@ -365,6 +365,20 @@ function addAct(quiet = false) {
   if (!quiet) inp.focus();
 }
 
+/** 3.20.3: aggiunge al giro un progetto dimenticato, subito dopo quello corrente, e lo apre. */
+async function addProject() {
+  saveCur();
+  const inG = new Set(G().pids);
+  const off = p => !defaultStates().includes(stOf(p));
+  const list = projects.allProjects().filter(p => !inG.has(p.id)).sort((a, b) => Number(off(a)) - Number(off(b)) || ptitle(a).localeCompare(ptitle(b), 'it'));
+  if (!list.length) { toast('Tutti i progetti sono già nel giro.'); return; }
+  const pid = await choose('Aggiungi un progetto al giro', list.map(p => ({ label: ptitle(p), icon: 'proj', value: p.id, hint: [stOf(p), projTagsOf(p).slice(0, 3).map(t => '#' + t).join(' ')].filter(Boolean).join(' · ') })));
+  if (!pid || !L || L.mode !== 'giro') return;
+  await setG(g => { if (g.pids.includes(pid)) return; const i = g.pids.indexOf(g.cur); g.pids.splice(i + 1, 0, pid); });
+  go(pid);
+  toast('«' + ptitle(store.get(pid)) + '» aggiunto al giro');
+}
+
 // ---------- 3. riepilogo ----------
 function showFine() {
   saveCur();
@@ -456,6 +470,7 @@ function onClick(e) {
     case 'openp': { const id = b.dataset.id; close(); app.go({ view: 'projects', proj: id }); toast('Il giro resta aperto: lo riprendi dalla riunione.'); return; }
     case 'resp': { const n = b.dataset.n; L.resp.has(n) ? L.resp.delete(n) : L.resp.add(n); $('#gResp', L.el).innerHTML = respHTML(); return; }
     case 'addact': addAct(); return;
+    case 'addp': addProject(); return;
     case 'ack': {
       const key = b.dataset.k, pid = G().cur;
       const x = projects.projActs(pid).find(y => y.key === key); if (!x) return;
