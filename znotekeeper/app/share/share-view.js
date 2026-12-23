@@ -201,7 +201,7 @@ function renderPage() {
     <div class="scroll"><div class="sv-form">
       ${ro ? `<h1 class="sv-ro-title">${esc(it.v.t || 'Senza titolo')}</h1>` : `<textarea id="svTitle" class="title-in" rows="1" placeholder="Titolo pagina" aria-label="Titolo pagina">${esc(it.v.t || '')}</textarea>`}
       <div id="svEditor"></div>
-      ${(it.v.a || []).length ? `<div class="sv-atts">${it.v.a.map(a => `<button data-a="att" data-id="${esc(a.id)}">${ic('upload', 'sm')}${esc(a.name || 'allegato')}</button>`).join('')}</div>` : ''}
+      ${(it.v.a || []).length ? `<div class="sv-atts">${it.v.a.map(a => /^https?:\/\//i.test(a.url || '') ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" download>${ic('download', 'sm')}${esc(a.name || 'allegato')}</a>` : `<button data-a="att" data-id="${esc(a.id)}">${ic('upload', 'sm')}${esc(a.name || 'allegato')}</button>`).join('')}</div>` : ''}
     </div></div>`;
   const ed = new Editor($('#svEditor', el), {
     md: it.v.m || '', readonly: ro, ownerId: it.id, placeholder: 'Scrivi qui… (# titolo, - elenco, [] casella)',

@@ -762,6 +762,7 @@ button.chip.tag:hover{filter:brightness(.96)}
 .att-open .nm{font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .att-open .sz{color:var(--muted);font-size:12px;flex:none}
 .att-open:hover .nm{text-decoration:underline}
+a.att-open{color:inherit;text-decoration:none}
 .att-rm{width:34px;height:40px;display:grid;place-items:center;color:var(--muted)}
 .att-rm:hover{color:var(--danger)}
 .att-drop{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border:1.5px dashed var(--line);border-radius:12px;color:var(--muted);cursor:pointer;font-size:13.5px;min-height:44px}

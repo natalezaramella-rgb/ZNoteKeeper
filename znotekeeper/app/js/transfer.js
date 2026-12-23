@@ -119,7 +119,7 @@ export async function exportMarkdown() {
       let md = `# ${t}\n\n`;
       if (pg.d.mail) md += `> Arrivata via email da ${pg.d.mail.from} il ${new Date(pg.d.mail.at).toLocaleString('it-IT')}\n\n`;
       md += await fixRefs(pg.d.md || '', depth);
-      for (const a of [...((pg.d.mail && pg.d.mail.attachments) || []), ...(pg.d.atts || [])]) if (a.id) { const nm = await asset('att', a.id); if (nm) md += `\n- Allegato: [${a.name}](${'../'.repeat(depth)}${encodeURI(nm)})`; }
+      for (const a of [...((pg.d.mail && pg.d.mail.attachments) || []), ...(pg.d.atts || [])]) if (a.url) md += `\n- Allegato in galleria: [${a.name}](${a.url})`; else if (a.id) { const nm = await asset('att', a.id); if (nm) md += `\n- Allegato: [${a.name}](${'../'.repeat(depth)}${encodeURI(nm)})`; }
       z.add(`${dir}${fileName(t)}.md`, md, pg.updated_at);
       const kids = store.children(pg.id, 'page');
       for (const k of kids) await writePage(k, `${dir}${fileName(t)}/`, depth + 1);

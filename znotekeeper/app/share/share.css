@@ -32,7 +32,7 @@ body.shared-nb{overflow:hidden}
 .sv-ro-title{font-family:var(--f-display);font-weight:700;font-size:25px;line-height:1.15;margin:6px 0 12px}
 .sv-state{font-size:12px;color:var(--muted);white-space:nowrap}
 .sv-atts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-.sv-atts button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px}
+.sv-atts button,.sv-atts a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px}
 .sv-msg{max-width:520px;margin:12vh auto 0;padding:24px;text-align:center}
 .sv-msg h2{font-family:var(--f-display)}
 .sv-fab{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:5;display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 18px;border-radius:16px;background:var(--accent);color:var(--accent-ink);font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.18)}

@@ -254,6 +254,7 @@ class ZNK_Claude
         $pub('/oauth/authorize', 'GET', 'authorize');
         $pub('/oauth/token', 'POST', 'token');
         register_rest_route($ns, '/mcp', ['methods' => 'GET, POST, DELETE', 'callback' => ['ZNK_Claude_Tools', 'serve'], 'permission_callback' => '__return_true']);
+        ZNK_Claude_Files::routes();
         // Dall'app web sbloccata.
         foreach ([
             ['/claude', 'GET', 'app_info'],
@@ -690,6 +691,69 @@ class ZNK_Claude
             return null;
         }
         return ['grant' => $g, 'user' => $user, 'perms' => self::clean_perms(json_decode((string) $g->perms, true)), 'key' => $raw];
+    }
+
+    // ---------- Biglietti per i file (3.27.0) ----------
+
+    /**
+     * Gettone temporaneo per inviare ('u') o scaricare ('d') un allegato. Come i token: nel database solo
+     * l'impronta; chiave dello spazio e destinazione sono chiuse con il gettone.
+     */
+    public static function ticket($kind, ZNK_Claude_Data $data, array $p, $ttl)
+    {
+        global $wpdb;
+        self::prune();
+        $tok = ZNK_Secret::token(32);
+        $ok = $wpdb->insert(self::t('ctokens'), [
+            'grant_id' => $data->grant,
+            'kind' => $kind,
+            'hash' => ZNK_Secret::hash($tok),
+            'exp' => gmdate('Y-m-d H:i:s', time() + $ttl),
+            'wk' => ZNK_Secret::encrypt(wp_json_encode(['k' => base64_encode($data->raw_key()), 'p' => $p]), self::wrap_key($tok)),
+        ]);
+        if (!$ok) {
+            throw new ZNK_Claude_Err('Il database del sito non accetta scritture (forse è pieno): riprova più tardi.');
+        }
+        return $tok;
+    }
+
+    /** Biglietto valido, con i permessi ATTUALI del collegamento; null se scaduto, usato o scollegato. */
+    public static function ticket_open($kind, $tok)
+    {
+        global $wpdb;
+        if (!preg_match('/^[A-Za-z0-9_-]{40,64}$/', $tok)) {
+            return null;
+        }
+        $t = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::t('ctokens') . ' WHERE hash = %s AND kind = %s AND exp >= %s', ZNK_Secret::hash($tok), $kind, ZNK_DB::now()));
+        $g = $t ? $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::t('cgrants') . " WHERE id = %d AND state = 'on'", $t->grant_id)) : null;
+        $user = $g ? ZNK_Users::get($g->user_id) : null;
+        if (!$user || !(int) $user->enabled || !get_userdata($g->user_id)) {
+            return null;
+        }
+        $v = json_decode((string) ZNK_Secret::decrypt($t->wk, self::wrap_key($tok)), true);
+        $raw = is_array($v) && isset($v['k'], $v['p']) ? base64_decode($v['k'], true) : false;
+        if ($raw === false || strlen($raw) !== 32) {
+            return null;
+        }
+        return ['row' => (int) $t->id, 'p' => $v['p'], 'data' => new ZNK_Claude_Data($g->user_id, $raw, self::clean_perms(json_decode((string) $g->perms, true)))];
+    }
+
+    public static function ticket_claim($row)
+    {
+        global $wpdb;
+        return (bool) $wpdb->query($wpdb->prepare('UPDATE ' . self::t('ctokens') . " SET kind = 'x' WHERE id = %d AND kind = 'u'", $row));
+    }
+
+    public static function ticket_release($row)
+    {
+        global $wpdb;
+        $wpdb->query($wpdb->prepare('UPDATE ' . self::t('ctokens') . " SET kind = 'u' WHERE id = %d AND kind = 'x'", $row));
+    }
+
+    public static function ticket_drop($row)
+    {
+        global $wpdb;
+        $wpdb->delete(self::t('ctokens'), ['id' => $row]);
     }
 
     public static function log($ctx, $tool, $rw, $ok)

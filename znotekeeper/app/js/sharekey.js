@@ -71,7 +71,7 @@ export function treeVal(kind, parent, sort, d) {
   return {
     k: kind, p: parent || null, s: +sort || 0, t: String(d.title || ''), m: String(d.md || ''),
     c: kind === 'section' ? (+d.color || 3) : 0,
-    a: (d.atts || []).map(a => ({ id: a.id, name: a.name || '', type: a.type || '', size: +a.size || 0 })),
+    a: (d.atts || []).map(a => ({ id: a.id, name: a.name || '', type: a.type || '', size: +a.size || 0, ...(/^https?:\/\//i.test(a.url || '') ? { url: a.url } : {}) })),
   };
 }
 export const treeTag = (key, v) => tagOf(key, [v.k, v.p, v.s, v.t, v.m, v.c, v.a.map(a => a.id)]);

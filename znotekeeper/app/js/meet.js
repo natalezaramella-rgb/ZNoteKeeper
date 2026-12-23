@@ -15,6 +15,7 @@ import { tc } from './tagcolor.js';
 import { drawFor, openRef } from './notes.js';
 import { plainDue, toggle as toggleTask } from './tasks.js';
 import * as people from './people.js';
+import { attsHTML, attClick, bindDropZone } from './attach.js';
 import { companyInput, personDialog } from './pick.js';
 
 // ---------- dati ----------
@@ -396,6 +397,7 @@ export function renderDetail(el, id) {
             <button class="msend a needs-net" data-a="send" data-k="A" title="Copia la riga in Azioni (Alt+A)">${ic('arrow', 'sm')}Azione</button></div>
           <div class="medwrap"><div id="mEd"></div>
             <div class="mlact" id="mLact"><button class="d" data-a="send" data-k="D" title="Copia in Decisioni (Alt+D)">${ic('flag', 'sm')}<span class="n"></span></button><button class="a" data-a="send" data-k="A" title="Copia in Azioni (Alt+A)">${ic('arrow', 'sm')}<span class="n"></span></button></div></div>
+          <div id="mAtts" class="page-atts"></div>
         </div></div>
         <div class="mpbar" data-only="phone"><button class="d" data-a="sheet" data-k="dec">${ic('flag', 'sm')}Decisioni <b id="mPD"></b></button><button class="a" data-a="sheet" data-k="act">${ic('arrow', 'sm')}Azioni <b id="mPA"></b></button></div>
         <div class="mptb needs-net" data-only="phone">${toolbarHTML(true, 'mptools', ['link', 'code', 'strike', 'italic', 'ol', 'image'])}
@@ -422,7 +424,8 @@ export function renderDetail(el, id) {
   ti.value = m.d.title || ''; autosize(ti);
   ti.addEventListener('input', () => { autosize(ti); M.titleDirty = true; if (store.canWrite()) saveTitle(id, ti.value); const c = $('.mcrumb', el); if (c) c.textContent = 'Riunioni › ' + (ti.value || 'Nuova riunione'); });
   ti.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ed.focusEnd(); } });
-  el.onclick = e => onClick(e);
+  el.onclick = e => { if (!e.target.closest('#mEd') && attClick(e, id, openRef)) return; onClick(e); };
+  bindDropZone(el, () => id);
   el.onchange = e => onChange(e);
   el.oninput = e => onInput(e);
   el.onkeydown = e => onKeyDown(e);
@@ -460,6 +463,8 @@ function update(m) {
   const ae = document.activeElement, busy = ae && meta.contains(ae) && (ae.id === 'mPlace' || ae.id === 'mProj' || (ae.id === 'mAddP' && ae.value));
   if (msig !== M.metaSig && !busy) { const refocus = ae && ae.id === 'mAddP'; meta.innerHTML = metaHTML(m); M.metaSig = msig; if (refocus) { const i = $('#mAddP', meta); if (i) i.focus(); } }
   $('#mSum', el).innerHTML = `${ic('cal', 'sm')}<span>${esc(relDay(startOf(m)))} ${hm(startOf(m))} · ${esc(d.place || 'luogo?')} · ${(d.people || []).filter(p => !p.absent).length} presenti</span>${ic('chev', 'sm')}`;
+  const ab = $('#mAtts', el), ah = attsHTML(m);
+  if (ab._h !== ah) { ab.innerHTML = ah; ab._h = ah; }
   renderPanels(m);
   layoutClasses();
 }
