@@ -466,3 +466,7 @@ button.pxfrom:hover{text-decoration:underline}
 .gseg button{display:inline-flex;align-items:center;gap:5px;border:0;background:none;color:var(--muted);font:inherit;font-weight:600;font-size:14px;padding:6px 12px;border-radius:7px;cursor:pointer;min-height:36px}
 .gseg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
 .gnewact.isdec .gdue input,.gnewact.isdec .gdue label{display:none}
+
+/* 3.23.0 responsabile progetto */
+.pownrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 6px;font-size:13px}.pownlab{display:inline-flex;align-items:center;gap:4px;color:var(--muted)}.pown{display:inline-flex;align-items:center}.pownb{display:inline-flex;align-items:center;gap:6px;border:0;background:none;color:inherit;font:inherit;padding:0;cursor:pointer}.pownin{min-width:180px;flex:1 1 180px;max-width:320px;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--surface);color:var(--ink);font:inherit}.pownmini{margin-left:6px;flex:none}.gown{margin:0}
+.pownrow .mchip .rx{display:inline}

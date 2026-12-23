@@ -312,6 +312,7 @@ function renderGiro() {
           <div class="gpos">Progetto ${ids.indexOf(pid) + 1} di ${ids.length}</div>
           <h1>${esc(ptitle(p))}</h1>
           <div class="gchips">${tags.slice(0, 6).map(t => `<span class="chip tag"${tc(t)}>#${esc(t)}</span>`).join('')}${stSelHTML(p)}
+            <span class="pownrow gown" id="gOwn">${projects.ownerHTML(p)}</span>
             <button type="button" class="linkbtn" data-g="openp" data-id="${pid}">${ic('proj', 'sm')}Apri il progetto</button></div>
         </div>
         <div class="gsince"><b>${esc(si.head)}</b><span>${esc(si.text)}</span></div>
@@ -347,6 +348,7 @@ function renderGiro() {
   personInput($('#gRespIn', el), { onPick: n => { L.resp.add(n); $('#gResp', L.el).innerHTML = respHTML(); } });
   stFlag();
   const cur = $('.gcard.cur', el); if (cur) cur.scrollIntoView({ block: 'nearest', inline: 'center' });
+  { const ob = $('#gOwn', el); if (ob) projects.bindOwner(ob, () => pid, () => { const q = store.get(pid); if (q && ob.isConnected) ob.innerHTML = projects.ownerHTML(q); }); }
 }
 function stFlag() {
   const ta = $('#gSt', L.el), f = $('#gStF', L.el); if (!ta || !f) return;

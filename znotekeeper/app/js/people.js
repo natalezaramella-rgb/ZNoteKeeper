@@ -51,6 +51,7 @@ export function knownNames() {
     for (const x of [...(m.d.dec || []), ...(m.d.act || [])]) (x.resp || []).forEach(add);
   }
   for (const k of ['pact', 'task']) for (const it of store.all(k)) ((it.d && it.d.resp) || []).forEach(add);
+  for (const p of store.all('project')) add(p.d && p.d.owner);
   s.delete(ME);
   return [...s].sort((a, b) => a.localeCompare(b, 'it'));
 }

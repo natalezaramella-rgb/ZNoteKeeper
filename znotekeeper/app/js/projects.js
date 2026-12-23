@@ -60,6 +60,46 @@ export function projActs(id) {
   return all.map((x, i) => [x, pos.has(x.key) ? pos.get(x.key) : ord.length + i]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
 }
 export const openActs = id => projActs(id).filter(x => x.st !== 'done').length;
+
+/* 3.23.0: responsabile del progetto (d.owner, una persona della rubrica). Riga riusata nel dettaglio e nel giro. */
+export const ownerOf = p => (p && p.d && p.d.owner) || '';
+export function setOwner(id, n) {
+  if (!store.canWrite()) return;
+  store.update(id, d => { if (n) d.owner = n; else delete d.owner; });
+}
+export function ownerHTML(p, { ro: off = false } = {}) {
+  const n = ownerOf(p);
+  const chip = n ? `<span class="mchip rp pown" title="${esc(n === ME ? 'Io' : n)}"><button type="button" class="pownb needs-net" data-own="edit" ${off ? 'disabled' : ''} title="Cambia responsabile"><span class="mav sm" style="background:${colorOf(n)}">${esc(ini(n))}</span>${esc(n)}</button>${off ? '' : `<button type="button" class="rx needs-net" data-own="rm" aria-label="Togli il responsabile">×</button>`}</span>`
+    : (off ? '<span class="muted">nessuno</span>' : `<button type="button" class="linkbtn pownadd needs-net" data-own="edit">${ic('plus', 'sm')}Aggiungi</button>`);
+  return `<span class="pownlab">${ic('users', 'sm')}Responsabile</span>${chip}<input class="pownin" data-own="in" placeholder="Nome, azienda o email" autocomplete="off" enterkeyhint="done" hidden aria-label="Responsabile del progetto">`;
+}
+/** Collega i clic della riga: id() dà il progetto, redraw() la ridisegna. */
+export function bindOwner(box, id, redraw) {
+  if (box._own) return;
+  box._own = true;
+  let inp = null;
+  const openIn = () => {
+    inp = $('[data-own="in"]', box);
+    if (!inp) return;
+    inp.hidden = false; inp.value = '';
+    $$('.pown,.pownadd', box).forEach(x => { x.hidden = true; });
+    if (!inp._pi) {
+      inp._pi = true;
+      personInput(inp, { onPick: n => { setOwner(id(), n); redraw(); } });
+      inp.addEventListener('blur', () => setTimeout(() => { if (inp && inp.isConnected && document.activeElement !== inp && !document.querySelector('.pklayer')) redraw(); }, 250));
+      inp.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); redraw(); } });
+    }
+    inp.focus();
+  };
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-own]');
+    if (!b || b.dataset.own === 'in') return;
+    e.preventDefault(); e.stopPropagation();
+    if (b.dataset.own === 'rm') { setOwner(id(), ''); redraw(); return; }
+    openIn();
+  });
+}
+const ownerMini = p => { const n = ownerOf(p); return n ? `<span class="mav sm pownmini" style="background:${colorOf(n)}" title="Responsabile: ${esc(n === ME ? 'Io' : n)}">${esc(ini(n))}</span>` : ''; };
 const badgeHTML = id => { const n = openActs(id); return n ? `<span class="pbadge" title="${n} ${n === 1 ? 'azione aperta' : 'azioni aperte'}">${n}</span>` : ''; };
 
 export function fields() {
@@ -200,7 +240,7 @@ function rowHTML(p) {
   const st = lf ? (p.d.f || {})[lf.id] : '';
   const sel = app.R.proj === p.id ? 'sel' : '';
   return `<button class="prow ${sel}" data-a="open" data-id="${p.id}">
-    <span class="pt"><span class="pdot" style="--pc:${p.d.color || 'var(--line)'}"></span><span class="nm">${esc(title(p))}</span>${chipFor(lf, st)}${badgeHTML(p.id)}</span>
+    <span class="pt"><span class="pdot" style="--pc:${p.d.color || 'var(--line)'}"></span><span class="nm">${esc(title(p))}</span>${chipFor(lf, st)}${ownerMini(p)}${badgeHTML(p.id)}</span>
     ${mdText(p.d.desc) ? `<span class="pd md">${mdPreview(p.d.desc, 2)}</span>` : ''}
   </button>`;
 }
@@ -329,7 +369,7 @@ function cardHTML(p, lf) {
   const sel = app.R.proj === p.id ? 'sel' : '';
   return `<div class="pcard ${sel}" data-a="open" data-id="${p.id}" tabindex="0" role="button" aria-label="${esc(title(p))}">
     <span class="handle pgrab" data-a="drag" aria-label="Trascina per cambiare ${esc(lf.name.toLowerCase())}">${ic('drag')}</span>
-    <span class="pt"><span class="pdot" style="--pc:${p.d.color || 'var(--line)'}"></span><span class="nm">${esc(title(p))}</span>${badgeHTML(p.id)}</span>
+    <span class="pt"><span class="pdot" style="--pc:${p.d.color || 'var(--line)'}"></span><span class="nm">${esc(title(p))}</span>${ownerMini(p)}${badgeHTML(p.id)}</span>
     ${mdText(p.d.desc) ? `<span class="pd md">${mdPreview(p.d.desc, 2)}</span>` : ''}
     <span class="pfoot">${n.length ? `<span title="Note e idee">${ic('bulb', 'sm')}${n.length}</span>` : ''}${extra.map(x => `<span title="${esc(x.name)}">${esc(fieldText(x, f[x.id]))}</span>`).join('')}</span>
   </div>`;
@@ -1001,6 +1041,7 @@ export function renderDetail(el, id) {
       <div class="tagedit ptagrow"><span id="pTagChips"></span>
         <input type="text" id="pTagIn" class="needs-net" data-tagfield data-tagopts="pTagList" placeholder="Nuovo tag" aria-label="Aggiungi tag" autocomplete="off" enterkeyhint="done" hidden><datalist id="pTagList"></datalist>
         ${off ? '' : `<button type="button" class="ib sm ptagadd needs-net" data-a="tag-add" aria-label="Aggiungi tag" title="Aggiungi tag">${ic('plus', 'sm')}</button>`}</div>
+      <div class="pownrow" id="pOwner"></div>
       <div class="pdescw clamp">${off ? '' : `<div class="pdtools">${toolbarHTML(true, 'inline', ['image', 'drawing'])}</div>`}<div id="pDesc" class="pdesc" aria-label="Descrizione"></div>
         <button type="button" class="linkbtn pdmore" data-a="desc-more" hidden>${ic('chev', 'sm')}<span>Espandi</span></button></div>
       <div class="psec pstate"><h4>${ic('flag', 'sm')}Ultimo stato progetto <span class="cnt pstmeta" id="pStMeta"></span><button type="button" class="ib sm" data-a="st-hist" id="pStHist" aria-label="Storico dei salvataggi" title="Storico dei salvataggi">${ic('clock', 'sm')}</button></h4>
@@ -1023,6 +1064,7 @@ export function renderDetail(el, id) {
       <div class="frow muted" style="font-size:12.5px;border:0" id="pMeta"></div>
     </div></div>`;
   P = { id, el, dirty: {}, editor: null, desc: null, sig: '', tab: '', newEd: null, descOpen: false, tagsAll: false };
+  { const ob = $('#pOwner', el); const draw = () => { const q = store.get(id); if (q && ob.isConnected) ob.innerHTML = ownerHTML(q, { ro: ro() }); }; draw(); bindOwner(ob, () => id, draw); }
   const tIn = $('#pTitle', el);
   tIn.value = p.d.title || '';
   autosize(tIn);
@@ -1197,6 +1239,7 @@ function updateDetail(p) {
   const pr = $('#pProps', el);
   if (!pr.contains(document.activeElement)) pr.innerHTML = propsHTML(p);
   $('#pTagChips', el).innerHTML = tagChipsHTML(p);
+  { const ob = $('#pOwner', el); if (ob && !ob.contains(document.activeElement)) ob.innerHTML = ownerHTML(p, { ro: ro() }); }
   descFit();
   $('#pTagList', el).innerHTML = allTagCounts().filter(([x]) => !(d.tags || []).includes(x)).map(([x]) => `<option value="${esc(x)}">`).join('');
   const ns = notesOf(p.id);

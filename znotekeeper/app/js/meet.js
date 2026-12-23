@@ -65,6 +65,8 @@ export function renamePerson(old, n) {
   }
   // 3.17.0: anche le attività e le azioni dei progetti assegnate a quella persona.
   for (const k of ['task', 'pact']) for (const t of store.all(k)) if ((t.d && t.d.resp || []).includes(old)) store.update(t.id, d => { d.resp = d.resp.map(r => r === old ? n : r); });
+  // 3.23.0: responsabile dei progetti.
+  for (const p of store.all('project')) if (p.d && p.d.owner === old) store.update(p.id, d => { d.owner = n; });
 }
 function delPerson(n) {
   if (!store.canWrite()) return;
