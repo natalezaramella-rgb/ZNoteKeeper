@@ -98,6 +98,20 @@ async function deny(id, go) {
   } catch (e) { /* */ }
 }
 
+/**
+ * 3.16.0: le attività create da Claude prima della 3.16.0 non hanno d.by. Una volta sola, chiediamo al sito
+ * quali sono (le riconosce dall'ora di creazione nel registro degli accessi) e le marchiamo.
+ */
+export async function markOldTasks() {
+  if (S.offline || app.readonly || !store.canWrite() || store.settings().claudeTasksMarked) return;
+  const r = await api('GET', 'claude/made');
+  for (const id of (r && r.ids) || []) {
+    const t = store.get(id);
+    if (t && t.kind === 'task' && t.d && !t.d.by) await store.update(id, d => { d.by = 'claude'; });
+  }
+  await store.update('settings', d => { d.claudeTasksMarked = true; });
+}
+
 // ---------- Impostazioni › Claude ----------
 let info = null;
 let loading = false;

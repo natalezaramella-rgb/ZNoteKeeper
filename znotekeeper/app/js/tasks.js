@@ -20,6 +20,10 @@ const lists = () => store.all('list').sort(store.bySort);
 const listOf = t => { let p = store.get(t.parent_id); if (p && p.kind === 'task') p = store.get(p.parent_id); return p; };
 const isSub = t => { const p = store.get(t.parent_id); return p && p.kind === 'task'; };
 const subs = id => store.children(id, 'task');
+// 3.16.0: le attività create da Claude (d.by = 'claude') stanno fuori dalla schermata finché non si accende «Attività di Claude».
+const byClaude = t => !!(t && t.d && t.d.by === 'claude');
+const showClaude = () => !!store.settings().showClaudeTasks;
+const shown = t => showClaude() || !byClaude(t);
 
 function currentList() {
   const R = app.R;
@@ -76,6 +80,7 @@ export function taskTagCounts({ all = false } = {}) {
   const m = new Map();
   for (const t of store.all('task')) {
     if (!all && t.completed) continue;
+    if (!shown(t)) continue;
     const l = listOf(t);
     if (!l || !store.alive(l)) continue;
     for (const x of taskTagsOf(t.d)) m.set(x, (m.get(x) || 0) + 1);
@@ -93,6 +98,7 @@ function taskRow(t, opts = {}) {
   const chips = [
     dueChip(d),
     d.repeat && d.repeat.every && d.repeat.every !== 'none' ? `<span class="chip">${ic('repeat')}${esc(REPEAT[d.repeat.every])}</span>` : '',
+    byClaude(t) && !sub ? `<span class="chip claude" title="Creata da Claude">${ic('sparkle')}Claude</span>` : '',
     !sub && kids.length ? `<span class="chip">${ic('sub')}${doneKids}/${kids.length}</span>` : '',
     d.proj && store.get(d.proj) && store.alive(store.get(d.proj)) ? `<button class="chip" data-a="projopen" data-pid="${esc(d.proj)}" title="Apri il progetto">${ic('proj')}${esc(store.get(d.proj).d.title || 'Progetto')}</button>` : '',
     d.page ? `<span class="chip">${ic('page')}pagina</span>` : '',
@@ -134,16 +140,18 @@ async function pickLaneColor(id) {
 
 // ---------- colonna di sinistra: elenchi da mostrare, speciali, tag ----------
 const hiddenSet = () => new Set(store.settings().hiddenLists || []);
-const openCount = id => store.children(id, 'task').filter(t => !t.completed).length;
+const openCount = id => store.children(id, 'task').filter(t => !t.completed && shown(t)).length;
 function sideHTML() {
   const ls = lists();
   const hid = hiddenSet();
-  const nStar = store.all('task').filter(t => t.d.star && !t.completed && listOf(t) && store.alive(listOf(t))).length;
+  const nStar = store.all('task').filter(t => t.d.star && !t.completed && shown(t) && listOf(t) && store.alive(listOf(t))).length;
   const tags = taskTagCounts();
+  const nCl = store.all('task').filter(t => byClaude(t) && !t.completed && !isSub(t) && listOf(t) && store.alive(listOf(t))).length;
   return `<div class="tside">
     <button class="tcreate needs-net" data-a="add">${ic('plus')}Crea</button>
     <button class="tnav" data-a="all" aria-current="${!filtering() && view !== 'cal'}">${ic('tasks')}Tutte le attività</button>
     <button class="tnav" data-a="f-star" aria-current="${F.star}">${ic('star')}Speciali${nStar ? `<span class="cnt">${nStar}</span>` : ''}</button>
+    ${nCl || showClaude() ? `<label class="tlrow tclaude" title="Attività create da Claude: nascoste finché non le mostri"><input type="checkbox" data-claude ${showClaude() ? 'checked' : ''} aria-label="Mostra le attività di Claude"><span class="nm">Attività di Claude</span><span class="cnt">${nCl || ''}</span></label>` : ''}
     <div class="tsec">Elenchi</div>
     ${ls.map(l => `<label class="tlrow" data-id="${l.id}"><input type="checkbox" data-vis="${l.id}" ${hid.has(l.id) ? '' : 'checked'} aria-label="Mostra «${esc(title(l))}»"><span class="nm">${esc(title(l))}</span>${laneColor(l) ? `<span class="ldot" style="--lane:${laneColor(l)}"></span>` : ''}<span class="cnt">${openCount(l.id) || ''}</span></label>`).join('')}
     ${ls.length ? '' : '<p class="muted" style="padding:4px 12px;font-size:13px">Ancora nessun elenco.</p>'}
@@ -175,6 +183,10 @@ function setVisible(id, on) {
   });
   if (on) laneFocus = id;
 }
+function setShowClaude(on) {
+  if (!store.canWrite()) return;
+  store.update('settings', d => { d.showClaudeTasks = !!on; });
+}
 export function renderSide(el) {
   const sc = el._scroll ? el._scroll.scrollTop : 0;
   el.innerHTML = `<div class="topbar">
@@ -186,12 +198,12 @@ export function renderSide(el) {
   if (el._bound) return;
   el._bound = true;
   el.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) sideAction(b); });
-  el.addEventListener('change', e => { const c = e.target.closest('[data-vis]'); if (c) setVisible(c.dataset.vis, c.checked); });
+  el.addEventListener('change', e => { const c = e.target.closest('[data-vis]'); if (c) setVisible(c.dataset.vis, c.checked); if (e.target.closest('[data-claude]')) setShowClaude(e.target.checked); });
 }
 function listsSheet() {
   const el = sheet(`<h3>Elenchi e tag</h3><div class="side-sheet">${sideHTML()}</div>`, { label: 'Elenchi e tag' });
   el.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && b.dataset.a !== 'new-list' && b.dataset.a !== 'add') closeOverlay(); if (b) sideAction(b); });
-  el.addEventListener('change', e => { const c = e.target.closest('[data-vis]'); if (c) setVisible(c.dataset.vis, c.checked); });
+  el.addEventListener('change', e => { const c = e.target.closest('[data-vis]'); if (c) setVisible(c.dataset.vis, c.checked); if (e.target.closest('[data-claude]')) setShowClaude(e.target.checked); });
 }
 
 // ---------- schermata a colonne ----------
@@ -219,7 +231,7 @@ const laneMode = (st, id) => { const m = (st.sortTasks || {})[id]; return SORTS[
 function laneData(l, nofilter = false) {
   const st = store.settings();
   const mode = laneMode(st, l.id);
-  const all = store.children(l.id, 'task').filter(t => nofilter || matches(t));
+  const all = store.children(l.id, 'task').filter(t => shown(t) && (nofilter || matches(t)));
   const top = all.filter(t => !t.completed);
   const done = all.filter(t => t.completed);
   if (SORTS[mode] && SORTS[mode].fn) top.sort((a, b) => SORTS[mode].fn(a, b) || a.sort - b.sort);
@@ -434,6 +446,7 @@ function datedByDay(from, to) {
     const day = t.d.due && t.d.due.date;
     if (!day || day < from || day > to) continue;
     if (t.completed && !calDone) continue;
+    if (!shown(t) || (isSub(t) && !shown(store.get(t.parent_id)))) continue;
     const l = listOf(t);
     if (!l || !store.alive(l)) continue;
     if (f ? !ownMatch(t) : hid.has(l.id)) continue;
@@ -963,7 +976,7 @@ function updateDetail(t) {
   }
   $('#dProjGo', el).hidden = !(d.proj && store.get(d.proj));
   $('#dPage', el).innerHTML = pg ? `<button class="linkbtn" data-a="open-page">${ic('page', 'sm')}${esc(title(pg))}${!store.alive(pg) ? ' (nel cestino)' : ''}</button>` : '';
-  $('#dMeta', el).textContent = `Creata ${fmtWhen(t.created_at)} · modificata ${fmtWhen(t.updated_at)}`;
+  $('#dMeta', el).textContent = `Creata ${fmtWhen(t.created_at)}${byClaude(t) ? ' da Claude' : ''} · modificata ${fmtWhen(t.updated_at)}`;
   $('#dDone', el).textContent = t.completed ? 'Segna come da fare' : 'Segna come completata';
 }
 

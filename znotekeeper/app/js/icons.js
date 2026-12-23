@@ -1,6 +1,7 @@
 // Icone (SVG inline).
 export const ICONS = {
   'check': '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  'sparkle': '<path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1-5.1-1.9 5.1-1.9z"/><path d="M18.5 16v4M16.5 18h4"/>',
   'star': '<path d="M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.8L12 16.9l-5.25 2.7 1-5.8L3.5 9.7l5.9-.9z"/>',
   'plus': '<path d="M12 5v14M5 12h14"/>',
   'back': '<path d="M15 5l-7 7 7 7"/>',

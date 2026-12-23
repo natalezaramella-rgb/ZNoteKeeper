@@ -227,6 +227,7 @@ async function enter({ readonly, fresh }) {
   if (!app.readonly) { gtasks.finishConnect().catch(() => {}); setTimeout(() => gtasks.tick(), 3000); if (crm.enabled()) crm.cal.finishConnect().catch(() => {}); }
   // Claude ha chiesto di collegarsi (?claude=…): ora che l'app è sbloccata, lo chiediamo all'utente.
   claude.pendingFlow().catch(e => console.warn(e));
+  if (!app.readonly) setTimeout(() => claude.markOldTasks().catch(e => console.warn(e)), 2000);
 }
 
 async function createDefaults() {

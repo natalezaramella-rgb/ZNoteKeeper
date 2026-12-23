@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.15.2
+Stable tag: 3.16.0
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -313,3 +313,5 @@ pop-up (testo, responsabili, data obiettivo; @nome e una data nel testo valgono 
 Versione 3.15.1: nel Kanban dei progetti le schede non mostrano più i tag (si vedono aprendo il progetto).
 
 Versione 3.15.2: nei Progetti tolto il chip degli stati nascosti (es. «Archiviato ✕») sotto la ricerca; al suo posto un'icona archivio barrata accanto all'imbuto: toccandola si tolgono la barra e i progetti negli stati nascosti diventano visibili, in Elenco e in Kanban; un altro tocco li nasconde di nuovo (scelta del dispositivo).
+
+Versione 3.16.0: le attività create da Claude (attivita_crea e cose da fare del progetto) sono marcate «di Claude» e nella schermata Attività restano nascoste finché non si spunta «Attività di Claude» nella colonna di sinistra (scelta sincronizzata, predefinito spento); quando sono visibili hanno il chip «Claude». Le attività create da Claude prima della 3.16.0 vengono riconosciute una volta sola dall'ora di creazione nel registro degli accessi. Le note della linguetta Claude dei progetti non diventano attività. Le azioni delle riunioni assegnate a «Io» restano attività normali.

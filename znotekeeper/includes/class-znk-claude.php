@@ -230,6 +230,7 @@ class ZNK_Claude
         // Dall'app web sbloccata.
         foreach ([
             ['/claude', 'GET', 'app_info'],
+            ['/claude/made', 'GET', 'app_made'],
             ['/claude/request', 'GET', 'app_request'],
             ['/claude/approve', 'POST', 'app_approve'],
             ['/claude/deny', 'POST', 'app_deny'],
@@ -698,6 +699,27 @@ class ZNK_Claude
             $log[] = ['at' => $l->at . 'Z', 'tool' => $l->tool, 'rw' => $l->rw, 'ok' => (int) $l->ok === 1, 'grant' => isset($names[(int) $l->grant_id]) ? $names[(int) $l->grant_id] : ''];
         }
         return ['url' => self::mcp_url(), 'grants' => $grants, 'log' => $log, 'tools' => ZNK_Claude_Tools::labels()];
+    }
+
+    /**
+     * 3.16.0: attività create da Claude prima che il server le marcasse (d.by = 'claude').
+     * Il contenuto è cifrato: si riconoscono dall'ora di creazione, che cade nei secondi di una
+     * chiamata riuscita di attivita_crea o progetto_salva (il registro tiene le ultime 1000).
+     */
+    public static function app_made($req, $ctx)
+    {
+        global $wpdb;
+        $uid = (int) $ctx['user']->user_id;
+        $it = ZNK_DB::t('items');
+        $lg = self::t('clog');
+        $ids = $wpdb->get_col($wpdb->prepare(
+            "SELECT DISTINCT i.id FROM $it i JOIN $lg l ON l.user_id = i.user_id
+             WHERE i.user_id = %d AND i.kind = 'task' AND i.deleted_at IS NULL AND l.ok = 1 AND l.rw = 'w'
+               AND l.tool IN ('attivita_crea', 'progetto_salva')
+               AND i.created_at BETWEEN DATE_SUB(l.at, INTERVAL 20 SECOND) AND l.at",
+            $uid
+        ));
+        return ['ids' => array_values(array_map('strval', $ids))];
     }
 
     private static function own($id, $ctx)

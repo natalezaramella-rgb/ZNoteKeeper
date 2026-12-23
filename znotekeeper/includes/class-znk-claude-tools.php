@@ -846,7 +846,7 @@ class ZNK_Claude_Tools
             $parent = self::list_for(self::str($a, 'elenco', 120), $data);
         }
         $star = !empty($a['stella']);
-        $d = ['title' => $title, 'notes' => self::text($a, 'note'), 'star' => $star, 'starredAt' => $star ? (int) round(microtime(true) * 1000) : null, 'due' => $due, 'repeat' => ['every' => 'none'], 'tags' => self::tags($a)];
+        $d = ['title' => $title, 'notes' => self::text($a, 'note'), 'star' => $star, 'starredAt' => $star ? (int) round(microtime(true) * 1000) : null, 'due' => $due, 'repeat' => ['every' => 'none'], 'tags' => self::tags($a), 'by' => 'claude'];
         if (self::str($a, 'progetto') !== '' && $sub === '') {
             $data->need('projects');
             $d['proj'] = self::proj($a, $data)['id'];
@@ -1434,7 +1434,7 @@ class ZNK_Claude_Tools
             $lid = ZNK_Claude_Data::uuid();
             $data->save($lid, 'list', ['title' => 'Progetti', 'projList' => true], ['parent_id' => null, 'sort' => self::last_sort($lists)]);
         }
-        $d = ['title' => $title, 'notes' => $notes, 'star' => false, 'starredAt' => null, 'due' => null, 'repeat' => ['every' => 'none'], 'tags' => [], 'proj' => $p['id']];
+        $d = ['title' => $title, 'notes' => $notes, 'star' => false, 'starredAt' => null, 'due' => null, 'repeat' => ['every' => 'none'], 'tags' => [], 'proj' => $p['id'], 'by' => 'claude'];
         return self::new_task($data, $lid, $d, null);
     }
 
