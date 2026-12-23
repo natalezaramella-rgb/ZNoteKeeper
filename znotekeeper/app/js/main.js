@@ -233,7 +233,8 @@ async function enter({ readonly, fresh }) {
   const doIt = p.get('do');
   if (doIt) history.replaceState(null, '', location.pathname);
   const st = store.settings();
-  app.R = { view: st.lastView || 'notes', section: st.lastSection || null, page: null, list: st.lastList || null, task: null, from: null };
+  // Le Impostazioni non sono una schermata da cui ripartire: si torna alle Attività.
+  app.R = { view: st.lastView === 'settings' ? 'tasks' : st.lastView || 'notes', section: st.lastSection || null, page: null, list: st.lastList || null, task: null, from: null };
   if (doIt === 'search') app.R.view = 'search';
   // Dal widget Android: ?task=<id> apre direttamente l'attività.
   const openTask = p.get('task');
@@ -659,6 +660,7 @@ export function render() {
     setPane(panes.settings, 'has-nav pane-full'); settings.render(panes.settings);
   }
   $('#nav').hidden = !showNav && !desk;
+  typingCheck();
   lastRendered = { ...R };
 }
 function emptyMsg(t, s, extra = '') { $('.empty', panes.empty).innerHTML = `<b>${esc(t)}</b>${esc(s)}${extra}`; }
@@ -753,9 +755,12 @@ document.addEventListener('scroll', e => {
 const isTyping = el => !!(el && el.closest && el.closest('input:not([type=checkbox]):not([type=radio]):not([type=button]),textarea,[contenteditable=true],.etools'));
 let typingT = null;
 document.addEventListener('focusin', e => { clearTimeout(typingT); if (isTyping(e.target) && !e.target.closest('.sheet')) root.classList.add('typing'); });
-document.addEventListener('focusout', () => {
+// Se il campo sparisce mentre si scrive (per esempio la password allo sblocco) non tutti i browser avvisano
+// con focusout: senza questo controllo anche a ogni disegno, la barra delle sezioni resterebbe nascosta.
+function typingCheck() {
   clearTimeout(typingT);
   typingT = setTimeout(() => { if (!isTyping(document.activeElement)) root.classList.remove('typing'); }, 150);
-});
+}
+document.addEventListener('focusout', typingCheck);
 
 boot().catch(e => { console.error(e); message('Errore di avvio', esc(e.message)); });
