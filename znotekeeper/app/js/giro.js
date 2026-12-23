@@ -106,6 +106,7 @@ function renderSetup() {
   const ps = presets();
   const keep = $('#gFindTag', el) && document.activeElement === $('#gFindTag', el);
   const ft = (L.tagq || '').trim();
+  const sc0 = $('.gscroll', el), top = sc0 ? sc0.scrollTop : 0; // 3.20.4: la pagina resta dov'era
   el.innerHTML = `
     <div class="gtop">
       <div class="gtitle">${ic('meet')}<div><h2>Giro progetti</h2><p>Scegli i progetti di cui parlare: poi li vedi uno alla volta.</p></div></div>
@@ -143,9 +144,10 @@ function renderSetup() {
         </div>
       </section>
     </div></div>`;
+  const sc1 = $('.gscroll', el); if (sc1 && top) sc1.scrollTop = top;
   const ai = $('#gAddP', el);
   personInput(ai, { onPick: n => { if (!L.people.includes(n)) L.people.push(n); renderSetup(); setTimeout(() => { const x = $('#gAddP', L.el); if (x) x.focus(); }, 0); }, exclude: () => new Set(L.people) });
-  if (keep) { const i = $('#gFindTag', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  if (keep) { const i = $('#gFindTag', el); i.focus({ preventScroll: true }); i.setSelectionRange(i.value.length, i.value.length); }
 }
 function startGiro() {
   const pids = candidates().filter(p => !L.skip.has(p.id)).map(p => p.id);
