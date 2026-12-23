@@ -875,6 +875,55 @@ export function flush() {
   const t = $('#pTitle', P.el); if (t && P.dirty && P.dirty.title) SAVERS.title.flush(P.id, 'title', t.value);
   if (P.desc) P.desc.flush();
   if (P.editor) P.editor.flush();
+  if (P.st && stChanged()) saveState(P.id, true); // uscendo dal progetto le modifiche allo stato non si perdono
+}
+
+// ---------- 3.18.0: ultimo stato del progetto, con versioni ----------
+const ST_MAX = 300;
+const stCur = id => { const p = store.get(id); return (p && p.d && p.d.state) || null; };
+function stChanged() {
+  if (!P || !P.st || P.st.ro) return false;
+  const cur = (stCur(P.id) || {}).md || '';
+  const md = P.st.getMd().trim();
+  return md !== cur.trim() && !(P.st.norm !== null && P.st.getMd() === P.st.norm && P.st.md === cur);
+}
+function stDirty() { if (!P) return; const f = $('#pStF', P.el); if (f) f.hidden = !stChanged(); }
+const stWhen = iso => { const d = new Date(iso); return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+function saveState(id, quiet = false) {
+  if (!P || P.id !== id || !store.canWrite()) return;
+  const md = P.st.getMd().trim();
+  const cur = stCur(id);
+  if (md === ((cur && cur.md) || '').trim()) { stDirty(); return; }
+  const now = new Date().toISOString();
+  store.update(id, d => {
+    const old = d.state;
+    if (old && old.md) d.stateHist = [old, ...(d.stateHist || [])].slice(0, ST_MAX);
+    d.state = { md, v: ((old && old.v) || 0) + 1, at: now };
+  });
+  P.st.md = md; P.st.norm = null;
+  stDirty();
+  if (!quiet) toast(`Stato salvato: versione ${(stCur(id) || {}).v}`);
+}
+function stMetaHTML(p) {
+  const s = p.d.state;
+  return s && s.v ? `v${s.v} · ${stWhen(s.at)}` : '';
+}
+function stateHistory(id) {
+  const p = store.get(id); if (!p) return;
+  const all = [p.d.state, ...(p.d.stateHist || [])].filter(x => x && x.md);
+  const el = sheet(`<h3>${ic('clock')} Storico «Ultimo stato progetto»</h3>
+    ${all.length ? `<div class="psthist">${all.map((x, i) => `<details class="psth" ${i === 0 ? 'open' : ''}><summary><b>v${x.v || '?'}</b><span>${esc(x.at ? stWhen(x.at) : '')}</span>${i === 0 ? '<span class="chip">attuale</span>' : ''}</summary>
+      <div class="pnsnip md">${mdToHtml(x.md)}</div>${i && !ro() ? `<button type="button" class="linkbtn needs-net" data-restore="${i}">${ic('restore', 'sm')}Rimetti questo testo come nuova versione</button>` : ''}</details>`).join('')}</div>`
+      : '<p class="muted">Nessun salvataggio ancora.</p>'}
+    <div class="row-end"><button class="btn ghost" data-close>Chiudi</button></div>`, { wide: true, label: 'Storico stato progetto' });
+  $$('.pnsnip', el).forEach(x => hydrate(x));
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-restore]'); if (!b || !P || P.id !== id) return;
+    const x = all[+b.dataset.restore]; if (!x) return;
+    closeOverlay();
+    P.st.setMd(x.md);
+    saveState(id);
+  });
 }
 
 export function renderDetail(el, id) {
@@ -901,6 +950,9 @@ export function renderDetail(el, id) {
         ${off ? '' : `<button type="button" class="ib sm ptagadd needs-net" data-a="tag-add" aria-label="Aggiungi tag" title="Aggiungi tag">${ic('plus', 'sm')}</button>`}</div>
       <div class="pdescw clamp">${off ? '' : `<div class="pdtools">${toolbarHTML(true, 'inline', ['image', 'drawing'])}</div>`}<div id="pDesc" class="pdesc" aria-label="Descrizione"></div>
         <button type="button" class="linkbtn pdmore" data-a="desc-more" hidden>${ic('chev', 'sm')}<span>Espandi</span></button></div>
+      <div class="psec pstate"><h4>${ic('flag', 'sm')}Ultimo stato progetto <span class="cnt pstmeta" id="pStMeta"></span><button type="button" class="ib sm" data-a="st-hist" id="pStHist" aria-label="Storico dei salvataggi" title="Storico dei salvataggi">${ic('clock', 'sm')}</button></h4>
+        <div class="pstbox"><div id="pState" class="pdesc" aria-label="Ultimo stato progetto"></div></div>
+        <div class="pstf" id="pStF" hidden><span class="muted">Modifiche non salvate</span><span class="grow"></span><button type="button" class="btn ghost small" data-a="st-cancel">Annulla</button><button type="button" class="btn primary small needs-net" data-a="st-save">Salva</button></div></div>
       <div class="psec"><h4>Dettagli</h4><div class="pprops" id="pProps"></div></div>
       <div class="psec pacts"><h4>${ic('arrow', 'sm')}Azioni <span class="cnt" id="pXCount"></span></h4>
         <div class="pxboard" id="pActs"></div></div>
@@ -928,6 +980,14 @@ export function renderDetail(el, id) {
     onChange: md => { if (store.canWrite()) store.update(id, d => { d.desc = md.trim() ? md : ''; }); },
     onOpenRef: openRef,
   });
+  // 3.18.0: «Ultimo stato progetto»: si salva con Salva; ogni salvataggio è una versione (numero, data e ora) e la precedente va nello storico.
+  P.st = new Editor($('#pState', el), {
+    md: (p.d.state && p.d.state.md) || '', small: true, readonly: off, ownerId: id, placeholder: 'Scrivi a che punto è il progetto…',
+    onChange: () => stDirty(),
+    onOpenRef: openRef,
+  });
+  $('#pState', el).addEventListener('input', stDirty);
+  $('#pState', el).addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); saveState(id); } }, true);
   const dt = $('.pdtools .etools', el);
   if (dt) {
     P.desc.bindToolbar(dt);
@@ -1073,6 +1133,14 @@ function updateDetail(p) {
     if (de.ro !== ro()) de.setReadonly(ro());
     if (!de.el.contains(document.activeElement) && (d.desc || '') !== de.md && (d.desc || '') !== de.norm) { de.flush(); if ((d.desc || '') !== de.md) de.setMd(d.desc || ''); }
   }
+  const sm = $('#pStMeta', el); if (sm) sm.textContent = stMetaHTML(p);
+  if (P.st) {
+    if (P.st.ro !== ro()) P.st.setReadonly(ro());
+    const cur = (d.state && d.state.md) || '';
+    // Salvato altrove (altro dispositivo): si ricarica solo se qui non ci sono modifiche in corso.
+    if (!P.st.el.contains(document.activeElement) && !stChanged() && cur !== P.st.md) P.st.setMd(cur);
+    stDirty();
+  }
   const pr = $('#pProps', el);
   if (!pr.contains(document.activeElement)) pr.innerHTML = propsHTML(p);
   $('#pTagChips', el).innerHTML = tagChipsHTML(p);
@@ -1188,6 +1256,9 @@ async function onDetailClick(e, id) {
     case 'nkind': case 'nmenu': noteMenu(nid); break;
     case 'ameet': app.go({ view: 'meetings', meet: b.dataset.mid }); break;
     case 'aedit': editAct(b.closest('[data-akey]').dataset.akey, id); break;
+    case 'st-save': saveState(id); break;
+    case 'st-cancel': if (P && P.st) { P.st.setMd((stCur(id) || {}).md || ''); stDirty(); } break;
+    case 'st-hist': stateHistory(id); break;
   }
 }
 

@@ -1082,3 +1082,17 @@ body.offline .app.desk .navscr.up{top:22px}
 /* Kanban scorrevoli su PC (2.4.4): barra orizzontale sottile visibile e trascinamento sullo sfondo */
 .app.desk .board,.app.desk .pxboard{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--muted) 60%,transparent) transparent}
 .app.desk .board.hgrab,.app.desk .pxboard.hgrab{cursor:grabbing;user-select:none;scroll-snap-type:none}
+
+/* 3.18.0: ultimo stato del progetto con versioni */
+.pstate h4 .pstmeta{text-transform:none;letter-spacing:0;font-weight:600;color:var(--muted)}
+.pstate h4 .ib{margin-left:auto;color:var(--muted)}
+.pstbox{border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--surface-2)}
+.pstbox:focus-within{border-color:var(--accent)}
+.pstbox .pdesc.editor{min-height:2.6em}
+.pstf{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px}
+.pstf .grow{flex:1}
+.psthist{display:grid;gap:8px;max-height:62vh;overflow:auto;margin-bottom:10px}
+.psth{border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+.psth summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px}
+.psth summary span{color:var(--muted)}
+.psth .pnsnip{margin:8px 0 4px}
