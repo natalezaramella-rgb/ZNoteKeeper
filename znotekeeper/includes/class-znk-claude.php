@@ -567,14 +567,31 @@ class ZNK_Claude
 
     // ---------- Token ----------
 
+    /**
+     * Emette i token. Se il database non scrive (es. quota piena) risponde 503 e lascia validi quelli vecchi:
+     * consegnare token mai salvati farebbe perdere il collegamento.
+     */
     private static function issue($grant_id, $raw)
     {
         global $wpdb;
         $at = ZNK_Secret::token(32);
         $rt = ZNK_Secret::token(32);
         $tk = self::t('ctokens');
-        $wpdb->insert($tk, ['grant_id' => $grant_id, 'kind' => 'a', 'hash' => ZNK_Secret::hash($at), 'exp' => gmdate('Y-m-d H:i:s', time() + self::AT_TTL), 'wk' => ZNK_Secret::encrypt($raw, self::wrap_key($at))]);
-        $wpdb->insert($tk, ['grant_id' => $grant_id, 'kind' => 'r', 'hash' => ZNK_Secret::hash($rt), 'exp' => gmdate('Y-m-d H:i:s', time() + self::RT_TTL), 'wk' => ZNK_Secret::encrypt($raw, self::wrap_key($rt))]);
+        $ids = [];
+        foreach ([['a', $at, self::AT_TTL], ['r', $rt, self::RT_TTL]] as $n) {
+            $ok = $wpdb->insert($tk, ['grant_id' => $grant_id, 'kind' => $n[0], 'hash' => ZNK_Secret::hash($n[1]), 'exp' => gmdate('Y-m-d H:i:s', time() + $n[2]), 'wk' => ZNK_Secret::encrypt($raw, self::wrap_key($n[1]))]);
+            if (!$ok) {
+                foreach ($ids as $id) {
+                    $wpdb->delete($tk, ['id' => $id]);
+                }
+                return self::oerr('temporarily_unavailable', 'Il sito non riesce a salvare: riprova più tardi.', 503);
+            }
+            $ids[] = (int) $wpdb->insert_id;
+        }
+        // Rotazione: i token di rinnovo precedenti valgono ancora due minuti (se la risposta si perde), poi spariscono.
+        $soon = gmdate('Y-m-d H:i:s', time() + self::RT_GRACE);
+        $wpdb->query($wpdb->prepare("UPDATE $tk SET exp = %s WHERE grant_id = %d AND kind = 'r' AND id < %d AND exp > %s", $soon, $grant_id, $ids[1], $soon));
+        $wpdb->query($wpdb->prepare("DELETE FROM $tk WHERE exp < %s", ZNK_DB::now()));
         $r = new WP_REST_Response(['access_token' => $at, 'token_type' => 'Bearer', 'expires_in' => self::AT_TTL, 'refresh_token' => $rt, 'scope' => self::SCOPE], 200);
         $r->header('Cache-Control', 'no-store');
         $r->header('Pragma', 'no-cache');
@@ -621,10 +638,6 @@ class ZNK_Claude
             if ($raw === false || strlen($raw) !== 32) {
                 return self::oerr('invalid_grant', 'Token di rinnovo non valido: ricollega ZNoteKeeper.');
             }
-            // Rotazione: il vecchio token di rinnovo vale ancora due minuti (se la risposta si perde), poi sparisce.
-            $soon = gmdate('Y-m-d H:i:s', time() + self::RT_GRACE);
-            $wpdb->query($wpdb->prepare("UPDATE $tk SET exp = %s WHERE grant_id = %d AND kind = 'r' AND exp > %s", $soon, $g->id, $soon));
-            $wpdb->query($wpdb->prepare("DELETE FROM $tk WHERE exp < %s", ZNK_DB::now()));
             return self::issue((int) $g->id, $raw);
         }
         return self::oerr('unsupported_grant_type', 'grant_type non supportato.');
