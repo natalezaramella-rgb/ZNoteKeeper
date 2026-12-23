@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.26.2
+Stable tag: 3.26.3
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -340,3 +340,5 @@ Versione 3.16.1: il connettore Claude mette sempre le attività di un progetto n
 Versione 3.16.2: le attività collegate a un progetto create da Claude non hanno tag propri (valgono quelli del progetto), anche quelle già create; la casella «Mostra le attività di Claude» del progetto aggiorna subito l'elenco.
 
 Versione 3.16.3: nelle istruzioni del connettore Claude la regola «nelle attività non aggiungere tag, salvo richiesta esplicita dell'utente; attività di progetto con «progetto», niente elenchi per progetto». I tag messi dall'utente nell'app restano liberi.
+
+Versione 3.26.3: connettore Claude, corretto il collegamento quando sullo stesso sito è attivo anche un altro connettore (WP MCP). ZNoteKeeper ha ora un'identità OAuth con percorso proprio (/wp-json/znk/v1) e risponde per primo ai soli suoi indirizzi /.well-known/, così Claude non finisce più sugli indirizzi di accesso dell'altro plugin.

@@ -47,7 +47,9 @@ class ZNK_Claude
         if (get_option('znk_claude_db') !== self::DBV) {
             self::install();
         }
-        add_action('init', [__CLASS__, 'well_known'], 0);
+        // I propri indirizzi prima di ogni altro plugin; la radice, condivisa, solo se nessun altro risponde.
+        add_action('init', [__CLASS__, 'well_known_own'], PHP_INT_MIN);
+        add_action('init', [__CLASS__, 'well_known_root'], 0);
         add_action('rest_api_init', [__CLASS__, 'routes']);
         // Le notifiche MCP vogliono «202 senza corpo».
         add_filter('rest_pre_serve_request', function ($served, $result, $req) {
@@ -145,9 +147,13 @@ class ZNK_Claude
 
     // ===================== Indirizzi =====================
 
+    /**
+     * Identità del server di accesso, con percorso proprio (RFC 8414, 3.1). Non la radice del sito:
+     * lì può rispondere un altro connettore (WP MCP) e Claude finirebbe sui suoi indirizzi.
+     */
     public static function issuer()
     {
-        return untrailingslashit(home_url());
+        return untrailingslashit(rest_url(ZNK_REST::NS));
     }
 
     public static function mcp_url()
@@ -188,23 +194,42 @@ class ZNK_Claude
         ];
     }
 
-    /** /.well-known/… alla radice del sito (RFC 8414 e RFC 9728). */
-    public static function well_known()
+    /** Percorso richiesto se è un /.well-known/ di OAuth, altrimenti ''. */
+    private static function well_known_path()
     {
         $uri = isset($_SERVER['REQUEST_URI']) ? (string) wp_unslash($_SERVER['REQUEST_URI']) : '';
-        if (strpos($uri, '/.well-known/oauth-') === false) {
+        $path = untrailingslashit((string) wp_parse_url($uri, PHP_URL_PATH));
+        return strpos($path, '/.well-known/') === 0 ? $path : '';
+    }
+
+    /** /.well-known/<documento>/<percorso di ZNoteKeeper> (RFC 8414 e RFC 9728): solo i nostri percorsi. */
+    public static function well_known_own()
+    {
+        $path = self::well_known_path();
+        if ($path === '' || !preg_match('#^/\.well-known/(oauth-authorization-server|openid-configuration|oauth-protected-resource)(/.+)$#', $path, $m)) {
             return;
         }
-        $path = (string) wp_parse_url($uri, PHP_URL_PATH);
-        $doc = null;
-        if (strpos($path, '/.well-known/oauth-authorization-server') === 0) {
-            $doc = self::as_metadata();
-        } elseif (strpos($path, '/.well-known/oauth-protected-resource') === 0) {
-            $doc = self::pr_metadata();
-        }
-        if ($doc === null) {
+        $iss = (string) wp_parse_url(self::issuer(), PHP_URL_PATH);
+        $mcp = (string) wp_parse_url(self::mcp_url(), PHP_URL_PATH);
+        if ($m[2] !== $iss && $m[2] !== $mcp) {
             return;
         }
+        self::send_doc($m[1] === 'oauth-protected-resource' ? self::pr_metadata() : self::as_metadata());
+    }
+
+    /** Documenti alla radice del sito, per i client che cercano solo lì. */
+    public static function well_known_root()
+    {
+        $path = self::well_known_path();
+        if ($path === '/.well-known/oauth-authorization-server') {
+            self::send_doc(['issuer' => untrailingslashit(home_url())] + self::as_metadata());
+        } elseif ($path === '/.well-known/oauth-protected-resource') {
+            self::send_doc(self::pr_metadata());
+        }
+    }
+
+    private static function send_doc(array $doc)
+    {
         status_header(200);
         nocache_headers();
         header('Content-Type: application/json; charset=utf-8');
@@ -223,6 +248,8 @@ class ZNK_Claude
         };
         $pub('/oauth/metadata', 'GET', 'r_as_metadata');
         $pub('/oauth/resource', 'GET', 'r_pr_metadata');
+        // Alcuni client accodano /.well-known/ all'issuer invece di metterlo davanti al percorso.
+        $pub('/\.well-known/(?:oauth-authorization-server|openid-configuration)', 'GET', 'r_as_metadata');
         $pub('/oauth/register', 'POST', 'register');
         $pub('/oauth/authorize', 'GET', 'authorize');
         $pub('/oauth/token', 'POST', 'token');
