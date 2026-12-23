@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.14.0
+Stable tag: 3.15.0
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -302,3 +302,10 @@ diventate note. «Attività» mostra le attività vere collegate al progetto (d.
 progetto collegato. I vecchi «Da fare» dei progetti diventano attività collegate alla prima apertura dei Progetti.
 Connettore: progetto_salva dove=todo e progetto_nota_aggiungi tipo=todo creano attività collegate; attivita_crea accetta
 «progetto»; progetto_contesto elenca le attività collegate.
+
+Versione 3.15.0: pagina Progetti più compatta. Nella colonna di sinistra niente più elenco dei tag sotto la ricerca
+(si cerca ancora con #tag) e niente tag sulle righe dei progetti. Nella scheda del progetto i tag stanno subito sotto il
+titolo: i primi 5 per uso nell'insieme dei progetti, poi «…» per vederli tutti, e un + a destra per aggiungerne uno. La
+descrizione mostra solo le prime righe con «Espandi» (si apre da sola quando ci scrivi). Nel Kanban delle azioni la riga
+«Nuova azione» è sostituita da un + accanto al nome di ogni colonna: l'azione nasce in quello stato e si scrive in un
+pop-up (testo, responsabili, data obiettivo; @nome e una data nel testo valgono ancora).

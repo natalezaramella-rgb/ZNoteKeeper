@@ -907,7 +907,19 @@ button.chip.tag:hover{filter:brightness(.96)}
 /* dettaglio */
 .pform{max-width:900px}
 .app.desk .pane-pdetail:not(.pane-drawer) .pform{margin:0 auto}
-.pdescw{padding:0 0 6px}
+.pdescw{padding:0 0 6px;position:relative}
+.pdescw.clamp .pdesc.editor{max-height:6.4em;overflow:hidden}
+.pdescw.clamp.fade .pdesc.editor{-webkit-mask-image:linear-gradient(#000 60%,transparent);mask-image:linear-gradient(#000 60%,transparent)}
+.pdmore{display:inline-flex;align-items:center;gap:4px;font-size:13px;padding:2px 0;min-height:26px}
+.pdmore .i{transition:transform .15s}
+.pdmore.open .i{transform:rotate(180deg)}
+.ptagrow{margin:-4px 0 8px}
+.ptagrow #pTagChips{display:contents}
+.ptagrow input{flex:0 1 180px}
+.ptagrow .chip{font-size:12.5px}
+.ptagmore{font-size:13px;padding:3px 10px;min-height:26px;font-weight:700;cursor:pointer}
+.ptagmore .i{width:12px;height:12px}
+.ptagadd{width:28px;height:28px;border:1px dashed var(--line);border-radius:50%}
 .pdesc.editor{min-height:30px;padding:0 0 6px;font-size:15px;line-height:1.55;color:var(--ink)}
 .pdesc.editor h1{font-size:21px;margin:10px 0 4px}.pdesc.editor h2{font-size:18px;margin:10px 0 4px}.pdesc.editor h3{font-size:15.5px;margin:8px 0 4px}
 .pdescw .pdtools{display:none}
