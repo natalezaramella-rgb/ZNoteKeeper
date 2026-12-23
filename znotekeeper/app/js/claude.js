@@ -112,6 +112,40 @@ export async function markOldTasks() {
   await store.update('settings', d => { d.claudeTasksMarked = true; });
 }
 
+/**
+ * 3.16.1: riordino una tantum delle attività di Claude. Un elenco che porta il nome esatto di un progetto
+ * (Claude lo creava per ogni progetto) cede le sue attività di Claude all'elenco «Progetti», con il riferimento
+ * al progetto; se resta vuoto va nel cestino (si recupera). Le sotto-attività di Claude perdono i tag.
+ */
+export async function tidyTasks() {
+  if (S.offline || app.readonly || !store.canWrite() || store.settings().claudeTasksTidy) return;
+  const norm = x => String(x || '').trim().toLowerCase();
+  const projs = new Map();
+  for (const p of store.all('project')) { const k = norm(p.d.title); if (k) projs.set(k, projs.has(k) ? null : p.id); }
+  const lists = store.all('list');
+  let pl = lists.find(l => l.d && l.d.projList) || lists.find(l => norm(l.d && l.d.title) === 'progetti');
+  let moved = 0, trashed = 0, untag = 0;
+  for (const l of lists) {
+    const pid = projs.get(norm(l.d && l.d.title));
+    if (!pid || l === pl || (l.d && l.d.projList)) continue;
+    const ts = store.children(l.id, 'task').filter(t => t.d && t.d.by === 'claude');
+    if (!ts.length) continue;
+    if (!pl) { const id = store.create('list', null, { title: 'Progetti', projList: true }); pl = store.get(id); }
+    for (const t of ts) {
+      const d = structuredClone(t.d); d.proj = d.proj || pid;
+      await store.save(t.id, { parent_id: pl.id, sort: store.nextSort(pl.id, 'task', true), d });
+      moved++;
+    }
+    if (!store.children(l.id).length) { await store.trash(l.id); trashed++; }
+  }
+  for (const t of store.all('task')) {
+    const p = store.get(t.parent_id);
+    if (t.d.by === 'claude' && p && p.kind === 'task' && (t.d.tags || []).length) { await store.update(t.id, d => { d.tags = []; }); untag++; }
+  }
+  await store.update('settings', d => { d.claudeTasksTidy = true; });
+  if (moved || untag) toast(`Attività di Claude riordinate: ${moved} spostate in «Progetti»${trashed ? `, ${trashed} elenchi vuoti nel cestino` : ''}${untag ? `, tag tolti da ${untag} sotto-attività` : ''}.`);
+}
+
 // ---------- Impostazioni › Claude ----------
 let info = null;
 let loading = false;

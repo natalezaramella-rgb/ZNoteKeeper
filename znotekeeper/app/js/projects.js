@@ -826,6 +826,9 @@ const tabOf = n => (CL_KINDS[n.d.k] ? 'claude' : (n.d.k === 'todo' ? 'todo' : 'n
 
 // ---------- attività collegate (3.13.1): la linguetta «Attività» mostra le attività vere con d.proj = id del progetto ----------
 export const projTasks = pid => store.all('task').filter(t => t.d && t.d.proj === pid).sort(store.bySort);
+// 3.16.1: anche nel progetto le attività create da Claude (d.by) restano nascoste finché non si accende l'interruttore.
+const showClTasks = () => !!store.settings().showClaudeProjTasks;
+const shownTasks = pid => projTasks(pid).filter(t => showClTasks() || t.d.by !== 'claude');
 /** Elenco delle Attività dove nascono le attività create da un progetto. */
 function projList() {
   const ls = store.all('list');
@@ -851,14 +854,17 @@ function ptaskHTML(t) {
   return `<div class="ptask ${t.completed ? 'done' : ''}" data-tid="${t.id}">
       <button class="check needs-net" data-a="tcheck" aria-label="${t.completed ? 'Segna da fare' : 'Completa'}"><span>${ic('check')}</span></button>
       <div class="body" data-a="topen" title="Apri in Attività"><div class="t">${t.d.title ? mdInline(t.d.title) : 'Senza titolo'}</div>${t.d.notes && mdText(t.d.notes) ? `<div class="n md">${mdPreview(t.d.notes, 2)}</div>` : ''}
-        <div class="chips">${due}${lab ? `<span class="chip">${ic('list', 'sm')}${esc(lab)}</span>` : ''}</div></div>
+        <div class="chips">${t.d.by === 'claude' ? `<span class="chip claude" title="Creata da Claude">${ic('sparkle', 'sm')}Claude</span>` : ''}${due}${lab ? `<span class="chip">${ic('list', 'sm')}${esc(lab)}</span>` : ''}</div></div>
       ${t.d.star ? `<span class="pstar">${ic('star', 'sm')}</span>` : ''}
     </div>`;
 }
 function ptasksHTML(pid) {
-  const ts = projTasks(pid);
-  if (!ts.length) return '<p class="muted pnempty">Nessuna attività collegata. Scrivila qui sopra: la trovi anche in Attività, nell\'elenco «Progetti», con lo stesso stato. Dal dettaglio di un\'attività puoi collegarla a un progetto.</p>';
-  return [...ts.filter(t => !t.completed), ...ts.filter(t => t.completed)].map(ptaskHTML).join('');
+  const all = projTasks(pid);
+  const nCl = all.filter(t => t.d.by === 'claude' && !t.completed).length;
+  const sw = nCl || showClTasks() ? `<label class="ptclaude"><input type="checkbox" data-ptclaude ${showClTasks() ? 'checked' : ''} class="needs-net"> Mostra le attività di Claude${nCl ? ` (${nCl})` : ''}</label>` : '';
+  const ts = shownTasks(pid);
+  if (!ts.length) return sw + (all.length ? '<p class="muted pnempty">Le attività di questo progetto sono di Claude: spunta la casella per vederle.</p>' : '') + (all.length ? '' : '<p class="muted pnempty">Nessuna attività collegata. Scrivila qui sopra: la trovi anche in Attività, nell\'elenco «Progetti», con lo stesso stato. Dal dettaglio di un\'attività puoi collegarla a un progetto.</p>');
+  return sw + [...ts.filter(t => !t.completed), ...ts.filter(t => t.completed)].map(ptaskHTML).join('');
 }
 const saveKey = (id, k, v) => { const it = store.get(id); if (it && it.d && it.d[k] !== v) store.update(id, d => { d[k] = v; }); };
 // Un salvataggio ritardato per campo: titolo e descrizione scritti di seguito non si cancellano a vicenda.
@@ -948,6 +954,7 @@ export function renderDetail(el, id) {
   });
   tagIn.addEventListener('change', () => { if (tagIn.value && allTagCounts().some(([x]) => x === normTag(tagIn.value))) addTag(); });
   tagIn.addEventListener('blur', addTag);
+  el.addEventListener('change', e => { if (e.target.closest('[data-ptclaude]') && store.canWrite()) store.update('settings', d => { d.showClaudeProjTasks = e.target.checked; }); });
   // Nuova voce: titolo + testo con editor visuale (salva in Markdown). Invio nel titolo passa al testo, Ctrl+Invio aggiunge.
   const nb = $('#pNewBody', el);
   if (nb) {
@@ -1038,7 +1045,7 @@ function notesHTML(ns) {
 }
 /** Barra «Le mie note / Claude»: conteggi, tab attiva, tipi e suggerimento del campo di inserimento. */
 function updateTabs(el, ns) {
-  for (const t of TABS) { const c = $(`[data-tcnt="${t}"]`, el); if (c) c.textContent = (t === 'todo' ? projTasks(P.id).filter(x => !x.completed).length : ns.filter(n => tabOf(n) === t).length) || ''; }
+  for (const t of TABS) { const c = $(`[data-tcnt="${t}"]`, el); if (c) c.textContent = (t === 'todo' ? shownTasks(P.id).filter(x => !x.completed).length : ns.filter(n => tabOf(n) === t).length) || ''; }
   $$('[data-a=ntab]', el).forEach(b => { const on = b.dataset.tab === noteTab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
   if (P.tab === noteTab) return;
   P.tab = noteTab;
@@ -1074,7 +1081,7 @@ function updateDetail(p) {
   updateTabs(el, ns);
   // Le note si ridisegnano solo se cambia qualcosa di visibile e non stai scrivendo in una di loro.
   const box = $('#pNotes', el);
-  const sig = ns.map(n => [n.id, n.d.k, n.d.t, n.d.done, n.d.by, (n.d.atts || []).length, openNote === n.id ? '1' : (n.d.md || '')].join('\u0001')).join('\u0002') + '|' + openNote + '|' + ro() + '|' + noteTab + '|' + (noteTab === 'todo' ? projTasks(p.id).map(t => [t.id, t.completed, t.parent_id, t.d.title, t.d.notes, t.d.star, JSON.stringify(t.d.due || null)].join('\u0001')).join('\u0002') : '');
+  const sig = ns.map(n => [n.id, n.d.k, n.d.t, n.d.done, n.d.by, (n.d.atts || []).length, openNote === n.id ? '1' : (n.d.md || '')].join('\u0001')).join('\u0002') + '|' + openNote + '|' + ro() + '|' + noteTab + '|' + (noteTab === 'todo' ? showClTasks() + projTasks(p.id).map(t => [t.id, t.completed, t.parent_id, t.d.title, t.d.notes, t.d.star, t.d.by, JSON.stringify(t.d.due || null)].join('\u0001')).join('\u0002') : '');
   const ae = document.activeElement;
   const typing = ae && box.contains(ae) && ae.closest('input,textarea,select,[contenteditable=true]');
   if (sig !== P.sig && !typing) {

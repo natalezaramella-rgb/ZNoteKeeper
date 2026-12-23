@@ -976,6 +976,7 @@ button.chip.tag:hover{filter:brightness(.96)}
 .ptask{display:flex;align-items:flex-start;gap:4px;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:2px 10px 2px 2px}
 .ptask .check{width:40px;height:40px;flex:none}
 .ptask .body{flex:1;min-width:0;padding:9px 0 8px;cursor:pointer}
+.ptclaude{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--muted);padding:2px 4px 6px;cursor:pointer}
 .ptask .t{font-weight:600;font-size:15px}
 .ptask .n{font-size:13px;color:var(--muted);margin-top:2px}
 .ptask .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
