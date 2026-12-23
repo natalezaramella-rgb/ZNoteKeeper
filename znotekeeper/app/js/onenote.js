@@ -20,14 +20,36 @@ export async function readZip(file) {
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
   if (eocd < 0) throw new Error('Il file non è un archivio .zip valido.');
-  const count = dv.getUint16(eocd + 10, true);
+  let count = dv.getUint16(eocd + 10, true);
   let p = dv.getUint32(eocd + 16, true);
+  const u64 = o => dv.getUint32(o, true) + dv.getUint32(o + 4, true) * 4294967296;
+  // ZIP64 (oltre 65.535 voci o 4 GB): i valori veri stanno nel record «zip64 end of central directory».
+  if ((count === 0xFFFF || p === 0xFFFFFFFF) && eocd >= 20 && dv.getUint32(eocd - 20, true) === 0x07064b50) {
+    const z = u64(eocd - 12);
+    if (dv.getUint32(z, true) === 0x06064b50) { count = u64(z + 32); p = u64(z + 48); }
+  }
   const entries = new Map();
   for (let n = 0; n < count; n++) {
-    if (dv.getUint32(p, true) !== 0x02014b50) break;
-    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    if (p + 46 > buf.length || dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true);
+    let csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
     const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
-    const off = dv.getUint32(p + 42, true);
+    let off = dv.getUint32(p + 42, true);
+    if (csize === 0xFFFFFFFF || usize === 0xFFFFFFFF || off === 0xFFFFFFFF) {
+      let x = p + 46 + nl;
+      const end = x + xl;
+      while (x + 4 <= end) {
+        const id = dv.getUint16(x, true), len = dv.getUint16(x + 2, true);
+        if (id === 1) {
+          let q = x + 4;
+          if (usize === 0xFFFFFFFF) { usize = u64(q); q += 8; }
+          if (csize === 0xFFFFFFFF) { csize = u64(q); q += 8; }
+          if (off === 0xFFFFFFFF) { off = u64(q); }
+          break;
+        }
+        x += 4 + len;
+      }
+    }
     const name = td8.decode(buf.subarray(p + 46, p + 46 + nl)).replace(/\\/g, '/');
     entries.set(name, { method, csize, off });
     p += 46 + nl + xl + cl;
@@ -154,6 +176,20 @@ export async function pageHtml(doc, io) {
     return tg.hasAttribute('completed') && (CHECK_SYMBOLS.has(def.symbol) || /to.?do|da fare|discut|pianific|chiam|call|planner|outlook|task/i.test(def.name || ''));
   };
 
+  // Scrittura a mano: il testo riconosciuto da OneNote (la pagina com'era resta nel PDF allegato).
+  const inkText = el => {
+    const words = el.localName === 'InkWord' ? [el] : [...el.getElementsByTagName('*')].filter(x => x.localName === 'InkWord');
+    const t = words.map(w => attr(w, 'recognizedText')).filter(Boolean).join(' ').trim();
+    return t ? esc(t) + ' ' : '';
+  };
+  // Disegni a mano: tutti quelli della pagina in un solo disegno, dove compare il primo.
+  const inkEls = [...page.getElementsByTagName('*')].filter(x => x.localName === 'InkDrawing' && x.getAttribute('znkInk'));
+  let inkDone = false;
+  const inkOnce = async () => {
+    if (inkDone || !inkEls.length) return '';
+    inkDone = true;
+    return io.ink(inkEls);
+  };
   async function inline(oe) {
     let out = '';
     for (const c of kids(oe)) {
@@ -161,7 +197,8 @@ export async function pageHtml(doc, io) {
       if (n === 'T') out += tHtml(c);
       else if (n === 'Image') out += await io.image(c);
       else if (n === 'InsertedFile' || n === 'MediaFile') out += await io.file(c);
-      else if (n === 'InkDrawing' || n === 'InkParagraph' || n === 'InkWord') out += await io.ink(c);
+      else if (n === 'InkDrawing') out += await inkOnce();
+      else if (n === 'InkWord' || n === 'InkParagraph') out += inkText(c);
       else if (n === 'Table') out += await table(c);
     }
     return out;
@@ -235,7 +272,7 @@ export async function pageHtml(doc, io) {
     const n = el.localName;
     if (n === 'Outline') { for (const ch of kids(el, 'OEChildren')) html += await blocks(ch); }
     else if (n === 'Image') { const s = await io.image(el); if (s) html += `<p>${s}</p>`; }
-    else if (n === 'InkDrawing') { const s = await io.ink(el); if (s) html += `<p>${s}</p>`; }
+    else if (n === 'InkDrawing') { const s = await inkOnce(); if (s) html += `<p>${s}</p>`; }
     else { const s = await io.file(el); if (s) html += `<p>${s}</p>`; }
   }
   const t = kid(page, 'Title');
@@ -428,16 +465,28 @@ export async function importOneNote() {
           atts.push(a); rep.files++;
           return `<a data-znk="att/${a.id}" href="#">\u{1F4CE} ${esc(name)}</a>`;
         },
-        ink: async el => {
-          const path = attr(el, 'znkInk');
-          if (!path) return '';
+        ink: async els => {
           try {
-            const d = inkToDrawing(JSON.parse(await zip.text(path)));
+            const all = [];
+            for (const el of els) {
+              const txt = await zip.text(attr(el, 'znkInk'));
+              if (!txt) continue;
+              const strokes = JSON.parse(txt).filter(x => x && Array.isArray(x.p) && x.p.length >= 2);
+              if (!strokes.length) continue;
+              // Posizione del disegno nella pagina (punti → unità WPF 1/96"). Se i tratti sono già lì, niente spostamento.
+              const [py, px] = pos(el).map(v => v * 4 / 3);
+              let mx = Infinity, my = Infinity;
+              for (const st of strokes) for (let i = 0; i + 1 < st.p.length; i += 2) { mx = Math.min(mx, st.p[i]); my = Math.min(my, st.p[i + 1]); }
+              const abs = Math.abs(mx - px) < 60 && Math.abs(my - py) < 60;
+              const dx = abs || !(px || py) ? 0 : px - mx, dy = abs || !(px || py) ? 0 : py - my;
+              for (const st of strokes) all.push({ ...st, p: st.p.map((v, i) => v + (i % 2 ? dy : dx)) });
+            }
+            const d = inkToDrawing(all);
             if (!d) return '';
             const id = await store.saveDrawing(uuid(), job.id, d);
             rep.drawings++;
             return `<img data-znk="drawing/${id}" alt="disegno">`;
-          } catch (e) { rep.skipped.push(`${job.page.name}: un disegno non convertito`); return ''; }
+          } catch (e) { rep.skipped.push(`${job.page.name}: disegno non convertito`); return ''; }
         },
       };
       const { html, title } = await pageHtml(doc, io);

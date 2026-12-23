@@ -102,7 +102,8 @@ foreach ($p in $pages) {
     }
     $inkNodes = @($px.SelectNodes('//one:InkDrawing|//one:InkParagraph|//one:InkWord[not(ancestor::one:InkParagraph)]', $pns))
     if ($wpf) {
-      foreach ($k in $inkNodes) {
+      # Solo i disegni: la scrittura a mano (InkWord/InkParagraph) passa come testo riconosciuto, la pagina resta nel PDF.
+      foreach ($k in @($px.SelectNodes('//one:InkDrawing', $pns))) {
         try {
           $data = @($k.SelectNodes('.//one:Data', $pns))
           if (-not $data.Count) { continue }
