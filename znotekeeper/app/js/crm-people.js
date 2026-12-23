@@ -31,7 +31,7 @@ function listShell(el, kind) {
       <label class="tfind">${ic('search', 'sm')}<input type="search" data-q placeholder="${co ? 'Cerca azienda, città, P. IVA, #tag' : 'Cerca nome, email, azienda, #tag'}" autocomplete="off"></label>
       <button class="ib needs-net" data-a="new" aria-label="${co ? 'Nuova azienda' : 'Nuovo contatto'}" title="${co ? 'Nuova azienda' : 'Nuovo contatto'}">${ic('plus')}</button></div>
     ${co ? '<div class="cchips" data-rels></div><div class="cchips" data-cats></div>' : ''}
-    <div class="ccount muted"></div><div class="scroll clistb"></div>`;
+    <div class="ccount muted"></div><button class="cdupb needs-net" data-a="dups" hidden></button><div class="scroll clistb"></div>`;
   const inp = $('[data-q]', el);
   inp.value = Q[kind];
   inp.addEventListener('input', () => { Q[kind] = inp.value; draw(el); });
@@ -42,6 +42,7 @@ function listShell(el, kind) {
     if (b.dataset.rel !== undefined) { Q.rel = Q.rel === b.dataset.rel ? '' : b.dataset.rel; return draw(el); }
     if (b.dataset.cat !== undefined) { Q.cat = Q.cat === b.dataset.cat ? '' : b.dataset.cat; return draw(el); }
     if (b.dataset.a === 'new') newRecord(kind);
+    if (b.dataset.a === 'dups') dupsSheet(kind);
   });
 }
 function draw(el) { if (el._kind === 'co') renderCoList(el, true); else renderCtList(el, true); }
@@ -52,8 +53,9 @@ export function renderCoList(el, force) {
   const vis = all.filter(c => (!Q.rel || people.relOf(c) === Q.rel) && (!Q.cat || (c.d.cat || '') === Q.cat) && (!Q.co || match(coHay(c), Q.co)));
   const cats = [...new Set(all.map(c => c.d.cat).filter(Boolean))].sort();
   const relN = Object.fromEntries(people.RELS.map(([k]) => [k, all.filter(c => people.relOf(c) === k).length]));
-  const sig = JSON.stringify([vis.map(c => c.id + c.updated_at), cats, Q, app.R.cid, store.all('contact').length, coBadges.map(b => b.sig && b.sig())]);
+  const sig = JSON.stringify([vis.map(c => c.id + c.updated_at), cats, Q, app.R.cid, store.all('contact').length, coBadges.map(b => b.sig && b.sig()), ro()]);
   if (!force && el._ls === sig) return; el._ls = sig;
+  dupButton(el, people.dupCompanies(), 'aziende');
   // Tipo di azienda: clienti, prospect, fornitori, partner e «Rubrica» (quelle nate da Riunioni, Attività e Progetti).
   $('[data-rels]', el).innerHTML = people.RELS.filter(([k]) => relN[k] || Q.rel === k).length > 1 || Q.rel ? people.RELS.filter(([k]) => relN[k] || Q.rel === k).map(([k, l]) => `<button class="chip ${Q.rel === k ? 'on' : ''}" data-rel="${k}">${esc(k === 'alt' ? 'Rubrica' : l)} <span class="muted">${relN[k]}</span></button>`).join('') : '';
   $('[data-cats]', el).innerHTML = cats.length > 1 ? cats.map(k => `<button class="chip ${Q.cat === k ? 'on' : ''}" data-cat="${esc(k)}">${k === 'P' ? 'Potenziali' : 'Cat. ' + esc(k)}</button>`).join('') : '';
@@ -74,13 +76,21 @@ export function renderCtList(el, force) {
   listShell(el, 'ct');
   const all = people.contacts();
   const vis = all.filter(c => !Q.ct || match(ctHay(c), Q.ct));
-  const sig = JSON.stringify([vis.map(c => c.id + c.updated_at), Q.ct, app.R.cid, store.all('company').length]);
+  const sig = JSON.stringify([vis.map(c => c.id + c.updated_at), Q.ct, app.R.cid, store.all('company').length, ['meeting', 'task', 'pact', 'project'].map(k => store.all(k).reduce((m, x) => (x.updated_at > m ? x.updated_at : m), '')), ro()]);
   if (!force && el._ls === sig) return; el._ls = sig;
+  dupButton(el, people.dupPeople(), 'persone');
   $('.ccount', el).textContent = all.length ? (vis.length === all.length ? `${all.length} contatti` : `${vis.length} di ${all.length} contatti`) : '';
   $('.clistb', el).innerHTML = !all.length ? `<div class="empty"><b>Nessun contatto</b>Le persone delle Riunioni compaiono qui. Aggiungine altre con +.</div>`
     : !vis.length ? '<div class="empty"><b>Nessun contatto trovato</b>Prova un\'altra parola.</div>'
       : vis.map(c => `<button class="crow ${app.R.cid === c.id ? 'on' : ''}" data-open="${c.id}"><span class="cav" style="background:${colorOf(c.d.name || '?')}">${esc(ini(c.d.name || '?'))}</span>
         <span class="cmid"><b>${esc(c.d.name || 'Senza nome')}</b><small>${esc(people.linksOf(c).map(l => people.coName(l.co) + (l.role ? ' · ' + l.role : '')).join(' — ') || c.d.email || '—')}</small></span></button>`).join('');
+}
+
+/** 3.25.0: «N possibili doppioni» sopra l'elenco, se ce ne sono. */
+function dupButton(el, groups, what) {
+  const b = $('.cdupb', el); if (!b) return;
+  b.hidden = !groups.length || ro();
+  b.innerHTML = groups.length ? `${ic('users', 'sm')}<span>${groups.length === 1 ? '1 possibile doppione' : groups.length + ' possibili doppioni'} tra le ${what}</span><b>Controlla e unisci</b>` : '';
 }
 
 async function newRecord(kind) {
@@ -273,8 +283,10 @@ async function menu(it) {
   const co = it.kind === 'company';
   const a = await choose(it.d.name || '', [
     ...(co ? [] : [{ label: 'Nuova riunione con questa persona', icon: 'meet', value: 'meet' }]),
+    { label: co ? 'Unisci con un\'altra azienda…' : 'Unisci con un altro contatto…', icon: 'users', value: 'merge' },
     { label: co ? 'Elimina azienda' : 'Elimina contatto', icon: 'trash', value: 'del', danger: true },
   ]);
+  if (a === 'merge') return mergeSheet(it);
   if (a === 'meet') {
     const { newMeeting } = await import('./meet.js');
     newMeeting({ people: [{ n: 'Io' }, { n: it.d.name }] });
@@ -287,4 +299,128 @@ async function menu(it) {
     go({ cid: null });
     toast('Eliminato.', 'Annulla', () => store.restore(it.id));
   }
+}
+
+// ---------- unione di doppioni (3.25.0) ----------
+const UL = it => people.usageText(it.kind === 'company' ? people.usageCoOf(it.id) : people.usageOf(it.d.name, it.id)) || 'non usato altrove';
+const sub = x => x.ct ? [people.firstCo(x.ct), x.ct.d.email].filter(Boolean).join(' · ') : x.co ? [people.relLabel(people.relOf(x.co)), x.co.d.city, x.co.d.piva].filter(Boolean).join(' · ') : 'solo nome, non in rubrica';
+const useOf = x => x.ct ? people.usageText(people.usageOf(x.name, x.ct.id)) : x.co ? people.usageText(people.usageCoOf(x.co.id)) : people.usageText(people.usageOf(x.name));
+/** Il migliore da tenere: un record (non un nome sciolto), con più dati e più usato. */
+function bestOf(g) {
+  const score = x => (x.ct || x.co ? 1000 : 0) + Object.values((x.ct || x.co || { d: {} }).d).filter(v => !(v == null || v === '' || (Array.isArray(v) && !v.length))).length * 10
+    + Object.values(x.co ? people.usageCoOf(x.co.id) : people.usageOf(x.name, x.ct && x.ct.id)).reduce((a, b) => a + b, 0) + ((x.name.match(/\p{Lu}/gu) || []).length ? 1 : 0);
+  return [...g].sort((a, b) => score(b) - score(a))[0];
+}
+
+/**
+ * Unisce un gruppo: keepX = voce scelta (il suo nome resta). Il record tenuto è keepX se è un record,
+ * altrimenti il primo record del gruppo (con il nome di keepX). Restituisce l'id tenuto, o ''.
+ */
+async function mergeGroup(g, keepX) {
+  const isCo = !!g[0].co;
+  const rec = keepX.ct || keepX.co || (g.find(x => x.ct || x.co) || {}).ct;
+  const name = keepX.name;
+  if (isCo) {
+    for (const x of g) if (x.co.id !== rec.id) await people.mergeCompany(rec.id, x.co.id, { name });
+    return rec.id;
+  }
+  if (!rec) { people.rewriteNames(new Map(g.filter(x => x.name !== name).map(x => [x.name, name]))); people.canonRefs(); return ''; }
+  for (const x of g) if (x.ct ? x.ct.id !== rec.id : true) await people.mergeContact(rec.id, x.ct ? { dropId: x.ct.id, name } : { dropName: x.name, name });
+  people.canonRefs();
+  return rec.id;
+}
+
+function groupHTML(g, gi) {
+  const best = bestOf(g);
+  return `<div class="mgrp" data-g="${gi}">${g.map((x, i) => `<label class="mgrow"><input type="radio" name="mg${gi}" value="${i}"${x === best ? ' checked' : ''}>
+      <span class="cav${x.co ? ' sq' : ''}" style="background:${colorOf(x.name)}">${esc(ini(x.name))}</span>
+      <span class="cmid"><b>${esc(x.name)}</b><small>${esc(sub(x))}</small><small class="muted">${esc(useOf(x) || 'non usato altrove')}</small></span></label>`).join('')}
+    <div class="row-end"><span class="muted grow">Il nome scelto resta; il resto passa a lui.</span><button class="btn primary needs-net" data-merge="${gi}">Unisci</button></div></div>`;
+}
+
+/** Elenco dei possibili doppioni, ognuno con «Unisci». */
+function dupsSheet(kind) {
+  if (ro()) return;
+  const co = kind === 'co';
+  const draw = () => {
+    const groups = co ? people.dupCompanies() : people.dupPeople();
+    s._groups = groups;
+    $('.mgbody', s).innerHTML = groups.length ? groups.map(groupHTML).join('') : `<p class="muted">Nessun doppione: ${co ? 'ogni azienda' : 'ogni persona'} compare una volta sola.</p>`;
+  };
+  const s = sheet(`<h3>${co ? 'Aziende doppie' : 'Persone doppie'}</h3>
+    <p class="muted">${co ? 'Aziende con lo stesso nome (a parte S.r.l., S.p.A., maiuscole e punteggiatura) o la stessa P. IVA.' : 'Persone con lo stesso nome (anche a parole invertite, maiuscole o accenti diversi) o la stessa email, comprese quelle scritte solo nelle riunioni e nelle attività.'}
+    Unendo, ${co ? 'persone, appuntamenti, opportunità e attività' : 'riunioni, attività, azioni dei progetti, appuntamenti e opportunità'} passano a quella che tieni, i dati mancanti si completano e l'altra va nel Cestino.</p>
+    <div class="mgbody"></div>
+    <div class="row-btns"><button class="btn ghost" data-x>Chiudi</button></div>`, { label: co ? 'Aziende doppie' : 'Persone doppie', wide: true });
+  draw();
+  $('[data-x]', s).onclick = closeOverlay;
+  s.addEventListener('change', e => {
+    const gr = e.target.closest('.mgrp'); const b = gr && $('[data-merge]', gr); if (!b) return;
+    delete b.dataset.armed; b.textContent = 'Unisci';
+    const w = $('.row-end .grow', gr); w.textContent = 'Il nome scelto resta; il resto passa a lui.'; w.classList.remove('mgwarn');
+  });
+  s.addEventListener('click', async e => {
+    const b = e.target.closest('[data-merge]'); if (!b) return;
+    const gi = +b.dataset.merge, g = s._groups[gi];
+    const pick = $(`input[name="mg${gi}"]:checked`, s);
+    const keep = g[pick ? +pick.value : 0];
+    const others = g.filter(x => x !== keep).map(x => '«' + x.name + '»').join(', ');
+    // conferma nella riga stessa (il foglio di conferma chiuderebbe questo)
+    if (b.dataset.armed !== String(keep.name)) {
+      b.dataset.armed = keep.name; b.textContent = 'Sì, unisci';
+      const w = b.closest('.row-end').querySelector('.grow');
+      w.textContent = `${others} ${g.length > 2 ? 'diventano' : 'diventa'} «${keep.name}» ovunque.${g.some(x => x !== keep && (x.ct || x.co)) ? ' Il doppione va nel Cestino.' : ''} Confermi?`;
+      w.classList.add('mgwarn');
+      return;
+    }
+    b.disabled = true;
+    try { await mergeGroup(g, keep); toast(`Unito in «${keep.name}».`); } catch (err) { toast(err.message || 'Unione non riuscita.'); }
+    draw();
+  });
+}
+
+/** Dal menu della scheda: unisce questo contatto (o azienda) con un altro scelto per nome. */
+function mergeSheet(it) {
+  if (ro()) return;
+  const co = it.kind === 'company';
+  const others = co ? people.companies().filter(c => c.id !== it.id && c.d.name).map(c => ({ co: c, name: c.d.name }))
+    : [...people.contacts().filter(c => c.id !== it.id && c.d.name).map(c => ({ ct: c, name: c.d.name })),
+      ...people.knownNames().filter(n => !people.findContact(n)).map(n => ({ name: n }))];
+  const s = sheet(`<h3>Unisci «${esc(it.d.name || '')}» con…</h3>
+    <label class="flab" for="mgN">${co ? 'L\'altra azienda' : 'L\'altro contatto, o un nome usato nelle riunioni e attività'}</label>
+    <input class="field-in" id="mgN" list="mgL" autocomplete="off" placeholder="Scrivi le prime lettere">
+    <datalist id="mgL">${others.map(x => `<option value="${esc(x.name)}">${esc(sub(x))}</option>`).join('')}</datalist>
+    <div class="mgpre"></div><p class="mgwarn"></p>
+    <div class="row-btns"><button class="btn ghost" data-x>Annulla</button><button class="btn primary needs-net" data-ok disabled>Unisci</button></div>`, { label: 'Unisci' });
+  const N = $('#mgN', s), pre = $('.mgpre', s), ok = $('[data-ok]', s);
+  const me = co ? { co: it, name: it.d.name } : { ct: it, name: it.d.name };
+  let g = null;
+  const upd = () => {
+    const k = norm(N.value);
+    const x = others.find(o => norm(o.name) === k);
+    g = x ? [me, x] : null;
+    ok.disabled = !g; ok.textContent = 'Unisci'; delete ok.dataset.armed; $('.mgwarn', s).textContent = '';
+    pre.innerHTML = g ? `<p class="muted">Scegli il nome che resta:</p>${groupHTML(g, 0).replace(/<div class="row-end">[\s\S]*<\/div><\/div>$/, '</div>')}` : (N.value.trim() ? '<p class="muted">Scegli un nome dall\'elenco.</p>' : '');
+    if (g) { const r = $$(`input[name="mg0"]`, pre); r.forEach((b, i) => { b.checked = i === 0; }); }
+  };
+  pre.addEventListener('change', () => { ok.textContent = 'Unisci'; delete ok.dataset.armed; $('.mgwarn', s).textContent = ''; });
+  N.addEventListener('input', upd);
+  N.focus();
+  $('[data-x]', s).onclick = closeOverlay;
+  ok.onclick = async () => {
+    if (!g) return;
+    const pick = $('input[name="mg0"]:checked', pre);
+    const keep = g[pick ? +pick.value : 0];
+    const drop = g.find(x => x !== keep);
+    if (ok.dataset.armed !== keep.name) {
+      ok.dataset.armed = keep.name; ok.textContent = 'Sì, unisci';
+      $('.mgwarn', s).textContent = `«${drop.name}» diventa «${keep.name}» in tutto ZNoteKeeper: ${co ? 'persone, appuntamenti, opportunità e attività' : 'riunioni, attività, azioni dei progetti, appuntamenti e opportunità'} passano alla scheda che resta.${drop.ct || drop.co ? ' Il doppione va nel Cestino.' : ''} Confermi?`;
+      return;
+    }
+    // la scheda aperta resta: è lei il record tenuto, con il nome scelto
+    const keepX = { ...me, name: keep.name };
+    try { await mergeGroup(g.map(x => (x === me ? keepX : x)), keepX); toast(`Unito in «${keep.name}».`); } catch (err) { toast(err.message || 'Unione non riuscita.'); return; }
+    closeOverlay();
+    go({ cid: it.id });
+  };
 }

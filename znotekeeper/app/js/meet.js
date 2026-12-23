@@ -49,6 +49,8 @@ function setPerson(old, n, email, az) {
   if (!store.canWrite()) return n;
   n = String(n || '').trim(); if (!n) return old;
   people.savePerson(old, n, email, az);
+  // 3.25.0: stesse persone scritte in altro modo (maiuscole, accenti) → nome della rubrica.
+  try { people.canonRefs(); } catch (e) { console.warn(e); }
   if ((store.settings().contactsDel || []).includes(n)) store.update('settings', d => { d.contactsDel = (d.contactsDel || []).filter(x => x !== n); });
   if (old && old !== n) renamePerson(old, n);
   return n;
@@ -111,7 +113,7 @@ function findPerson(name, m) {
 function parseResp(t, m) {
   const r = [];
   for (const x of t.matchAll(/@([\p{L}][\p{L}\d.'-]*)/gu)) {
-    const n = findPerson(x[1], m) || (x[1].charAt(0).toUpperCase() + x[1].slice(1));
+    const n = people.canon(findPerson(x[1], m) || (x[1].charAt(0).toUpperCase() + x[1].slice(1)));
     if (!r.includes(n)) r.push(n);
   }
   if (!r.length && /^(io|faccio io)\b/i.test(t)) r.push(ME);
@@ -792,6 +794,7 @@ document.addEventListener('keydown', e => {
 
 function pickPerson(n) {
   if (!M || !store.canWrite()) return;
+  n = people.canon(n);
   hideSug();
   const inp = $('#mAddP', M.el); if (inp) inp.value = '';
   const m = store.get(M.id);
@@ -965,7 +968,7 @@ function addResp(t) {
   const x = xOf(t); if (!x) return;
   const m = store.get(M.id);
   const f = findPerson(v, m);
-  const n = v.toLowerCase() === 'io' ? ME : (f && norm(f) === norm(v) ? f : v);
+  const n = v.toLowerCase() === 'io' ? ME : people.canon(f && norm(f) === norm(v) ? f : v);
   t.value = '';
   // 3.17.0: un nome che non è in rubrica apre il pop-up (email, azienda), come per i partecipanti.
   if (n !== ME && !rubrica().includes(n) && !(m.d.people || []).some(p => p.n === n)) {

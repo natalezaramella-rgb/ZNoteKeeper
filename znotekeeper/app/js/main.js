@@ -201,6 +201,8 @@ async function enter({ readonly, fresh }) {
     try { await people.migrate(); } catch (e) { console.warn('migrazione della rubrica', e); }
     // 3.17.0: le aziende nate dalle Riunioni diventano «Rubrica (altro)», non clienti.
     try { await people.migrateRel(); } catch (e) { console.warn('tipo aziende', e); }
+    // 3.25.0: la stessa persona scritta con maiuscole o accenti diversi diventa un nome solo, quello della rubrica.
+    try { people.canonRefs(); } catch (e) { console.warn('nomi delle persone', e); }
     // 3.18.1: le azioni dei progetti compaiono anche in Attività › Progetti.
     try { projects.syncAllPactTasks(); } catch (e) { console.warn('azioni dei progetti', e); }
     // 3.18.2: tutte le azioni delle riunioni in Attività › Riunioni.

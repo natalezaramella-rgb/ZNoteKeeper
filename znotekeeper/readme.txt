@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.24.0
+Stable tag: 3.25.0
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -191,6 +191,12 @@ Dal menu ⋯ di un diario: «Condividi con un link…». Chi ha il link apre il 
 * Due link: sola lettura e, se attivato, lettura e scrittura (spegnendolo il link di modifica smette subito di funzionare). «Cambia link» invalida quelli mandati; «Smetti di condividere» cancella la copia dal sito.
 * L'app del proprietario ricopia il diario cifrato con una chiave casuale che sta solo nel frammento # del link: il sito conserva testo cifrato e le impronte dei gettoni.
 * Le modifiche degli ospiti (testo, titoli, nuove pagine, sezioni e gruppi, immagini incollate) arrivano nel diario alla prima sincronizzazione dell'app del proprietario; ciò che eliminano finisce nel suo Cestino.
+
+== Persone e aziende doppie ==
+
+Dalla 3.25.0 ogni persona compare una volta sola: nomi scritti con maiuscole o accenti diversi («ludovica rossi» e «Ludovica Rossi») diventano da soli il nome della rubrica in riunioni, attività, azioni e progetti.
+CRM › Contatti (e Aziende) mostra «possibili doppioni» quando ci sono persone con lo stesso nome anche a parole invertite o con la stessa email (aziende: stesso nome a parte S.r.l./S.p.A. o stessa P. IVA). «Controlla e unisci» le elenca: scegli il nome che resta e premi Unisci.
+Dal menu ⋯ di un contatto o di un'azienda: «Unisci con…». Unendo, riunioni, attività, azioni dei progetti, responsabili dei progetti, appuntamenti, opportunità e collegamenti alle aziende passano alla scheda che resta; i dati mancanti si completano, quelli diversi finiscono nelle note e il doppione va nel Cestino.
 
 == Disinstallazione ==
 

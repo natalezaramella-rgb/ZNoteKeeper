@@ -103,7 +103,7 @@ export function companyInput(input, { onPick = null } = {}) {
  */
 export function personInput(input, { onPick, exclude = () => new Set(), allowMe = true } = {}) {
   const pickNew = q => personDialog({ name: q.trim() }).then(n => { if (n) onPick(n); else input.focus(); });
-  const choose = n => { input.value = ''; onPick(n); };
+  const choose = n => { input.value = ''; onPick(people.canon(n)); };
   return suggest(input, {
     rows: q => {
       const k = norm(q).trim(); if (!k) return [];
@@ -167,6 +167,8 @@ export function personDialog({ name = '' } = {}) {
       else people.savePerson(known ? name : null, n, em, A.value.trim());
       if ((store.settings().contactsDel || []).includes(n)) store.update('settings', d => { d.contactsDel = (d.contactsDel || []).filter(x => x !== n); });
       const out = dup ? dup.d.name : n;
+      // 3.25.0: le stesse persone scritte con maiuscole o accenti diversi prendono il nome della rubrica.
+      try { people.canonRefs(); } catch (e2) { console.warn(e2); }
       toast(dup ? `${out} era già in rubrica: dati aggiornati` : `${out} salvato in rubrica`);
       close(out);
     });
