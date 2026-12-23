@@ -165,6 +165,33 @@ export async function setActState(mid, xid, st) {
   store.update(mid, d => { const x = (d.act || []).find(y => y.id === xid); if (x) { x.st = st; if (!t) x.done = will; } });
   if (t && was !== will) await toggleTask(t.id);
 }
+/**
+ * 3.17.2: modifica un'azione di una riunione da fuori (scheda del progetto): testo, dettagli, responsabili, data.
+ * Aggiorna anche l'attività collegata (titolo, data e, se non toccate a mano, le note).
+ */
+export function editMeetAct(mid, xid, { t, det, resp, due }) {
+  if (!store.canWrite()) return;
+  const m = store.get(mid); if (!m) return;
+  store.update(mid, d => {
+    const a = (d.act || []).find(y => y.id === xid); if (!a) return;
+    const tk = taskOf(a), oldNotes = tk ? taskNotes(m, a) : null;
+    a.t = t; a.det = det; a.resp = resp; a.due = due;
+    if (tk) {
+      syncTask(m, a);
+      const cur = store.get(tk.id);
+      if (cur && cur.d.notes === oldNotes) store.update(tk.id, dd => { dd.notes = taskNotes(m, a); });
+    } else if (autoTask() && (resp || []).includes(ME)) makeTask(m, a);
+  });
+}
+/** Titolo breve da un testo lungo: la prima frase, o le prime parole (circa 60 caratteri). */
+export function shortTitle(s) {
+  s = String(s || '').replace(/\s+/g, ' ').trim();
+  if (s.length <= 70) return s;
+  const f = s.match(/^(.{12,90}?)[.!?;:](\s|$)/);
+  if (f) return f[1].trim();
+  const cut = s.slice(0, 60), i = cut.lastIndexOf(' ');
+  return (i > 25 ? cut.slice(0, i) : cut).replace(/[,\s]+$/, '') + '…';
+}
 /** Azioni e decisioni delle riunioni collegate a un progetto. */
 export function projMeetings(pid) { return meetings().filter(m => m.d.proj === pid); }
 export function personMeetings(name) { return meetings().filter(m => involved(m).includes(name)); }
@@ -180,6 +207,7 @@ function taskNotes(m, a) {
 function makeTask(m, a) {
   if (taskOf(a)) return a.task;
   const due = a.due ? { date: a.due } : null;
+  a.tt = a.t;
   a.task = store.create('task', meetList(), { title: a.t, notes: taskNotes(m, a), star: false, due, repeat: { every: 'none' }, tags: tagsIn(m.d.title), meet: m.id }, { first: true, plain: plainDue(due) });
   return a.task;
 }
@@ -187,7 +215,11 @@ function syncTask(m, a) {
   const t = taskOf(a);
   if (!t) return;
   const due = a.due ? { date: a.due } : null;
-  const d = { ...t.d, title: a.t, due };
+  // 3.17.2: se il titolo è stato cambiato in Attività, resta quello (a.tt = ultimo titolo scritto dalla riunione).
+  const last = a.tt === undefined ? t.d.title : a.tt;
+  const title = t.d.title === last ? a.t : t.d.title;
+  a.tt = a.t;
+  const d = { ...t.d, title, due };
   if (d.title === t.d.title && JSON.stringify(t.d.due || null) === JSON.stringify(due)) return;
   store.save(t.id, { d, ...plainDue(due) });
 }
@@ -598,7 +630,9 @@ function send(k) {
       d.dec.push(x); added.push(x);
     } else {
       const p = parseAction(head, m);
-      const x = { id: nid(), t: p.t, resp: p.resp.length ? p.resp : parseResp(all, m), due: p.due || parseDue(rest.join(' ')), done: false, task: null, src, srcs, det, st: 'todo' };
+      // 3.17.2: testo lungo → titolo breve (modificabile) e testo intero nei dettagli, così in Attività non compaiono tutte le righe.
+      const short = shortTitle(p.t);
+      const x = { id: nid(), t: short, resp: p.resp.length ? p.resp : parseResp(all, m), due: p.due || parseDue(rest.join(' ')), done: false, task: null, src, srcs, det: short !== p.t ? [p.t, det].filter(Boolean).join('\n') : det, st: 'todo' };
       if (autoTask() && mine(x)) { makeTask(m, x); made++; }
       d.act.push(x); added.push(x);
     }

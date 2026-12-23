@@ -13,7 +13,7 @@ import { drawFor, openRef } from './notes.js';
 import { attsHTML, attClick, bindDropZone } from './attach.js';
 import { tc, pickTagColor, manageTagColors, PALETTE, colorCss } from './tagcolor.js';
 import { allTagCounts, projTagsOf } from './tags.js';
-import { AST, actState, setActState, projMeetings, meetLabel, colorOf, ini, parseActionText, ME } from './meet.js';
+import { AST, actState, setActState, projMeetings, meetLabel, colorOf, ini, parseActionText, ME, editMeetAct, shortTitle } from './meet.js';
 import { toggle as toggleTask } from './tasks.js';
 import { personInput, respChips } from './pick.js';
 
@@ -1297,12 +1297,12 @@ function actCardHTML(x) {
     : `<span class="pxfrom own">${ic('proj', 'sm')}Aggiunta nel progetto</span>`;
   return `<div class="pxcard ${x.m ? 'meet' : 'own'} ${x.st === 'done' ? 'done' : ''} ${ro() ? '' : 'canmove'}" data-akey="${esc(x.key)}">
     ${ro() ? '' : `<span class="pgrab pxgrab" data-adrag aria-label="Trascina per spostare o cambiare priorità">${ic('drag')}</span>`}
-    <div class="pxt">${esc(a.t || '')}</div>
+    <div class="pxt" ${ro() ? '' : 'data-a="aedit" title="Tocca per modificare"'}>${esc(a.t || '')}</div>
     ${a.det ? `<div class="pxdet">${esc(a.det).replace(/^- /gm, '• ').replace(/\n/g, '<br>')}</div>` : ''}
     <div class="pxm">${resp || '<span class="pxnone">Responsabile?</span>'}${a.due ? `<span class="pxdue ${late ? 'late' : ''}">${ic('target', 'sm')}${esc(fmtDue(a.due))}</span>` : ''}</div>
     <div class="pxf">${from}<span class="grow"></span>
       <select data-ast aria-label="Stato" class="needs-net" ${ro() ? 'disabled' : ''}>${AST.map(([k, l]) => `<option value="${k}" ${k === x.st ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      ${x.n && !ro() ? `<button class="ib sm needs-net" data-a="aedit" aria-label="Modifica" title="Modifica o elimina">${ic('more', 'sm')}</button>` : ''}</div>
+      ${!ro() ? `<button class="ib sm needs-net" data-a="aedit" aria-label="Modifica" title="Modifica o elimina">${ic('more', 'sm')}</button>` : ''}</div>
   </div>`;
 }
 function renderActs(p) {
@@ -1453,14 +1453,17 @@ async function dropAct(key, { st, before }, pid) {
 function newAct(pid, st) { if (store.canWrite()) editAct(null, pid, st || 'todo'); }
 function editAct(key, pid, newSt) {
   const x = key ? findAct(key, pid) : { a: {}, st: newSt, n: null, isNew: true };
-  if (!x || (!x.n && !x.isNew)) return;
+  if (!x || (!x.n && !x.m && !x.isNew)) return;
   const a = x.a;
-  const el = sheet(`<h3>${x.isNew ? 'Nuova azione' : 'Azione del progetto'}</h3>
-    <label class="flab" for="paT">Azione</label><textarea class="field-in" id="paT" rows="2">${esc(a.t || '')}</textarea>
+  // 3.17.2: anche le azioni delle riunioni si modificano qui (titolo, dettagli, responsabili, data, stato).
+  const el = sheet(`<h3>${x.isNew ? 'Nuova azione' : x.m ? 'Azione dalla riunione' : 'Azione del progetto'}</h3>
+    ${x.m ? `<p class="muted" style="font-size:12.5px">Dalla riunione «${esc(meetLabel(x.m))}»: le modifiche valgono anche lì e nell'attività collegata.</p>` : ''}
+    <label class="flab" for="paT">Azione (titolo)</label><textarea class="field-in" id="paT" rows="2">${esc(a.t || '')}</textarea>
+    <label class="flab" for="paDet">Dettagli</label><textarea class="field-in" id="paDet" rows="3" placeholder="facoltativi">${esc(a.det || '')}</textarea>
     <label class="flab" for="paR">Responsabili</label><div class="field-in pkresp"><span id="paRC"></span><input id="paR" placeholder="Scrivi nome, azienda o email" autocomplete="off" enterkeyhint="done"></div>
     <label class="flab" for="paD">Data obiettivo</label><input class="field-in" type="date" id="paD" value="${esc(a.due || '')}">
     <label class="flab" for="paS">Stato</label><select class="field-in" id="paS">${AST.map(([k, l]) => `<option value="${k}" ${k === x.st ? 'selected' : ''}>${l}</option>`).join('')}</select>
-    <div class="row-end">${x.isNew ? '' : `<button class="btn ghost small mdanger" data-del>${ic('trash', 'sm')}Elimina</button>`}<span class="grow"></span><button class="btn ghost" data-close>Annulla</button><button class="btn primary needs-net" data-ok>${x.isNew ? 'Aggiungi' : 'Salva'}</button></div>`, { label: x.isNew ? 'Nuova azione' : 'Azione del progetto' });
+    <div class="row-end">${x.isNew || x.m ? '' : `<button class="btn ghost small mdanger" data-del>${ic('trash', 'sm')}Elimina</button>`}<span class="grow"></span><button class="btn ghost" data-close>Annulla</button><button class="btn primary needs-net" data-ok>${x.isNew ? 'Aggiungi' : 'Salva'}</button></div>`, { label: x.isNew ? 'Nuova azione' : 'Azione del progetto' });
   // 3.17.0: responsabili scelti dalla rubrica unica; un nome nuovo apre il pop-up con email e azienda.
   let R = [...(a.resp || [])];
   const drawR = () => { $('#paRC', el).innerHTML = respChips(R); };
@@ -1474,16 +1477,25 @@ function editAct(key, pid, newSt) {
     let resp = [...R];
     let due = $('#paD', el).value || '';
     const st = $('#paS', el).value;
+    let det = $('#paDet', el).value.trim();
+    if (x.m) {
+      editMeetAct(x.m.id, x.a.id, { t, det, resp, due });
+      if (st !== x.st) setActState(x.m.id, x.a.id, st);
+      closeOverlay();
+      return;
+    }
     if (x.isNew) {
       // Come prima nella riga: «@nome» e una data scritti nel testo diventano responsabile e data obiettivo.
       const p = parseActionText(t);
       if (p.t) t = p.t;
       resp = [...new Set([...resp, ...(p.resp || [])])];
       if (!due && p.due) due = p.due;
-      store.create('pact', pid, { t, resp, due, st });
+      const sh = shortTitle(t);
+      if (sh !== t) { det = [t, det].filter(Boolean).join('\n'); t = sh; }
+      store.create('pact', pid, { t, det, resp, due, st });
       const l = AST.find(([k]) => k === st);
       toast(`Azione aggiunta in «${l ? l[1] : st}»${resp.length ? ' · ' + resp.join(', ') : ''}${due ? ' · obiettivo ' + fmtDue(due) : ''}`);
-    } else store.update(x.n.id, d => { d.t = t; d.resp = resp; d.due = due; d.st = st; });
+    } else store.update(x.n.id, d => { d.t = t; d.det = det; d.resp = resp; d.due = due; d.st = st; });
     closeOverlay();
   };
   $('[data-ok]', el).onclick = save;
