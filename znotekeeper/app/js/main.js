@@ -28,6 +28,7 @@ import * as crm from './crm.js';
 import * as people from './people.js';
 import * as crmShared from './crm-shared.js';
 import * as nbshare from './nbshare.js';
+import * as board from './board.js';
 
 const root = document.getElementById('app');
 const mq = matchMedia('(min-width: 900px)');
@@ -224,6 +225,8 @@ async function enter({ readonly, fresh }) {
     if (crm.enabled()) crmShared.init().catch(e => console.warn('CRM', e));
     // 3.24.0: diari condivisi con un link.
     nbshare.init(); setTimeout(() => nbshare.syncAll().catch(() => {}), 3000);
+    // 3.29.0: bacheca per monitor.
+    board.init(); setTimeout(() => board.publish(), 3500);
     if (store.zOpen()) vault.ensureKeys().catch(e => console.warn('chiavi secrets', e));
   }
   started = true;
@@ -274,6 +277,7 @@ function startPolling() {
       if (ok && app.readonly) { app.readonly = false; toast('Di nuovo online: puoi modificare le note.'); }
       if (ok) gtasks.tick();
       if (ok) nbshare.syncAll();
+      if (ok) board.publish();
       if (ok && crm.enabled()) { if (crmShared.ready()) crmShared.pull().catch(() => {}); else crmShared.init().catch(() => {}); }
     } catch (e) { /* */ }
   }, 25000);

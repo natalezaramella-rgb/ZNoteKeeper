@@ -1110,6 +1110,24 @@ body.offline .app.desk .navscr.up{top:22px}
 .psth summary span{color:var(--muted)}
 .psth .pnsnip{margin:8px 0 4px}
 /* finestra «Condividi con un link» nell'app */
+.bdlg .bgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:560px){.bdlg .bgrid{grid-template-columns:1fr}}
+.bdlg .nbs-row{flex-wrap:wrap}
+.bdlg h4{margin:20px 0 8px;font-size:15px}
+.bdlg .bpin{font-family:var(--f-mono);letter-spacing:.14em;font-size:16px;max-width:210px}
+.bdlg .bnum{width:86px;min-height:40px;padding:8px 10px;flex:none}
+.bdlg .bline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+.bdlg .bchk{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.bdlg .bchk input{margin-top:4px;accent-color:var(--accent);flex:none}
+.bdlg .bchk small{display:block;color:var(--muted);font-size:12.5px}
+.bdlg .bchks{display:flex;flex-wrap:wrap;gap:8px 18px}
+.bdlg .btags{max-height:168px;overflow:auto}
+.bdlg .bpage{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+.bdlg .bsec{display:flex;gap:8px;align-items:center;flex:none}
+.bdlg .bnote{display:flex;gap:10px;background:var(--surface-2);border-radius:12px;padding:12px;margin:12px 0}
+.bdlg .bnote b,.bdlg .bnote span{display:block}
+.bdlg .bnote span{color:var(--muted);font-size:13px}
+.bdlg .bad{color:var(--danger)}
 .nbs h3{display:flex;align-items:center;gap:8px}
 .nbs-pick{display:flex;flex-direction:column;gap:8px;margin:12px 0}
 .nbs-pick label,.nbs-sw{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer}

@@ -18,6 +18,7 @@ import * as G from './gtasks.js';
 import * as V from './vault.js';
 import * as K from './share.js';
 import * as CL from './claude.js';
+import * as B from './board.js';
 import { deriveSecret, PW_ITER } from './crypto.js';
 
 let mailInfo = null;
@@ -86,6 +87,8 @@ function paint(el) {
       <div class="sect"><h3>Google Tasks</h3><div class="card">${gtasksHTML(me, lists)}</div></div>
 
       <div class="sect"><h3>Claude</h3><div class="card">${CL.settingsHTML()}</div></div>
+
+      <div class="sect"><h3>Bacheca</h3><div class="card">${B.settingsHTML()}</div></div>
 
       <div class="sect"><h3>Sicurezza</h3><div class="card">
         ${row('lock', 'Blocco automatico', 'Dopo questo tempo senza attività l\'app si richiude.', `<select id="autolock"><option value="0">Subito</option><option value="1">1 minuto</option><option value="5">5 minuti</option><option value="15">15 minuti</option><option value="60">1 ora</option></select>`)}
@@ -246,6 +249,7 @@ async function onClick(e) {
     if (a.startsWith('cl-') && await CL.onAction(a, b, () => paint(el))) return;
     switch (a) {
       case 'lock': app.lock(); break;
+      case 'board': await B.openDialog(() => paint(el)); break;
       case 'z-on': await Z.enableFlow(); paint(el); break;
       case 'gt-connect':
         if (!await confirmDialog('Collegare Google Tasks?', 'Gli elenchi sincronizzati saranno anche sul tuo account Google, leggibili da Google (non cifrati). Potrai escludere singoli elenchi o scollegare quando vuoi.', { ok: 'Continua' })) break;
