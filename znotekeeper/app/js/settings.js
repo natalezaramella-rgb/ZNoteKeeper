@@ -88,7 +88,7 @@ function paint(el) {
 
       <div class="sect"><h3>Claude</h3><div class="card">${CL.settingsHTML()}</div></div>
 
-      <div class="sect"><h3>Bacheca</h3><div class="card">${B.settingsHTML()}</div></div>
+      <div class="sect"><h3>Bacheche</h3><div class="card">${B.settingsHTML()}</div></div>
 
       <div class="sect"><h3>Sicurezza</h3><div class="card">
         ${row('lock', 'Blocco automatico', 'Dopo questo tempo senza attività l\'app si richiude.', `<select id="autolock"><option value="0">Subito</option><option value="1">1 minuto</option><option value="5">5 minuti</option><option value="15">15 minuti</option><option value="60">1 ora</option></select>`)}

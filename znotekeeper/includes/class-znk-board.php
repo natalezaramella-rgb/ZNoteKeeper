@@ -4,7 +4,11 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Bacheca per monitor (3.29.0): /znotekeeper/bacheca/<codice>, si apre con un PIN di 8 cifre.
+ * Bacheche per monitor (3.29.0, più di una per utente dalla 3.32.0), si aprono con un PIN di 8 cifre.
+ *
+ * /znotekeeper/bacheca/ è l'indirizzo unico per tutti i monitor: mostra un QR code; dal telefono
+ * (/znotekeeper/bacheca/collega) si sceglie la bacheca e si scrive il PIN. /znotekeeper/bacheca/<codice>
+ * apre una bacheca precisa, con il PIN scritto sul monitor.
  *
  * Il PIN non apre lo spazio dell'utente: apre solo una copia con i dati mostrati in bacheca.
  * - L'app del proprietario prepara la copia e la cifra con una chiave casuale K (AES-256-GCM).
@@ -14,14 +18,21 @@ if (!defined('ABSPATH')) {
  * - Il PIN non arriva mai al sito: arriva un valore ricavato dal PIN, di cui si conserva l'impronta.
  * - Tentativi limitati per bacheca, con attese crescenti. Il monitor riconosciuto riceve un gettone
  *   che smette di valere quando il PIN scade, viene cambiato o la bacheca viene spenta.
+ * - QR code: il monitor crea una coppia di chiavi usa e getta e nel QR mette codice e impronta della
+ *   chiave pubblica. Il telefono apre K con il PIN e la chiude per quella chiave: il sito fa solo da
+ *   tramite e non vede né il PIN né K.
+ * - Il nome sta in chiaro sul sito solo se la bacheca è nell'elenco del telefono; altrimenti è vuoto.
  */
 class ZNK_Board
 {
-    const DB_VERSION = '1';
+    const DB_VERSION = '2';
     const MAX_DATA = 2097152; // 2 MB di copia cifrata
     const MAX_DAYS = 3650;
     const TRIES = 5; // errori prima di ogni attesa
     const CODE = '[a-z2-9]{8}';
+    const MAX_BOARDS = 12;   // per utente
+    const PAIR_TTL = 600;    // secondi di validità di un QR code
+    const MAX_PAIRS = 300;   // QR code in attesa su tutto il sito
 
     private static function t($n)
     {
@@ -46,9 +57,15 @@ class ZNK_Board
         $c = $wpdb->get_charset_collate();
         $b = self::t('boards');
         $s = self::t('board_sessions');
+        $q = self::t('board_pairs');
+        $old = get_option('znk_board_db');
+        if ($old === '1') {
+            $wpdb->query("ALTER TABLE $b DROP INDEX user_id"); // era unico: una sola bacheca per utente
+        }
         dbDelta("CREATE TABLE $b (
   bid VARCHAR(16) NOT NULL,
   user_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(80) NOT NULL DEFAULT '',
   pin_auth CHAR(64) NOT NULL,
   kwrap TEXT NOT NULL,
   khash CHAR(64) NOT NULL,
@@ -62,22 +79,41 @@ class ZNK_Board
   checked_at DATETIME NULL,
   created_at DATETIME NOT NULL,
   PRIMARY KEY  (bid),
-  UNIQUE KEY user_id (user_id)
+  KEY user_id (user_id)
 ) $c;");
         dbDelta("CREATE TABLE $s (
   token_hash CHAR(64) NOT NULL,
   bid VARCHAR(16) NOT NULL,
+  name VARCHAR(80) NOT NULL DEFAULT '',
   created_at DATETIME NOT NULL,
   last_seen DATETIME NOT NULL,
   PRIMARY KEY  (token_hash),
   KEY bid (bid)
 ) $c;");
+        dbDelta("CREATE TABLE $q (
+  code VARCHAR(16) NOT NULL,
+  secret_hash CHAR(64) NOT NULL,
+  pub VARCHAR(200) NOT NULL,
+  seen TINYINT NOT NULL DEFAULT 0,
+  bid VARCHAR(16) NOT NULL DEFAULT '',
+  grant_hash CHAR(64) NOT NULL DEFAULT '',
+  name VARCHAR(80) NOT NULL DEFAULT '',
+  box TEXT NULL,
+  exp_at DATETIME NOT NULL,
+  PRIMARY KEY  (code),
+  KEY exp_at (exp_at)
+) $c;");
+        if ($old === '1') {
+            // La bacheca che c'era già compare subito nell'elenco del telefono, con un nome neutro.
+            $wpdb->query("UPDATE $b SET name = 'Bacheca' WHERE name = ''");
+        }
         update_option('znk_board_db', self::DB_VERSION);
     }
 
     public static function drop()
     {
         global $wpdb;
+        $wpdb->query('DROP TABLE IF EXISTS ' . self::t('board_pairs'));
         $wpdb->query('DROP TABLE IF EXISTS ' . self::t('board_sessions'));
         $wpdb->query('DROP TABLE IF EXISTS ' . self::t('boards'));
         delete_option('znk_board_db');
@@ -85,8 +121,7 @@ class ZNK_Board
 
     public static function delete_user($uid)
     {
-        $b = self::of_user((int) $uid);
-        if ($b) {
+        foreach (self::all_of((int) $uid) as $b) {
             self::delete_board($b->bid);
         }
     }
@@ -106,13 +141,14 @@ class ZNK_Board
         foreach ($rows as $b) {
             self::expire($b);
         }
+        $wpdb->query($wpdb->prepare('DELETE FROM ' . self::t('board_pairs') . ' WHERE exp_at <= %s', ZNK_DB::now()));
     }
 
     // ===================== Pagina =====================
 
     public static function add_rewrites()
     {
-        add_rewrite_rule('^znotekeeper/bacheca(?:/(' . self::CODE . '))?/?$', 'index.php?znk=board&znkb=$matches[1]', 'top');
+        add_rewrite_rule('^znotekeeper/bacheca(?:/(' . self::CODE . '|collega))?/?$', 'index.php?znk=board&znkb=$matches[1]', 'top');
         add_filter('query_vars', function ($v) {
             $v[] = 'znkb';
             return $v;
@@ -135,6 +171,7 @@ class ZNK_Board
         nocache_headers();
         $site = wp_specialchars_decode(get_bloginfo('name'), ENT_QUOTES);
         $bid = (string) get_query_var('znkb');
+        $phone = $bid === 'collega';
         $bid = preg_match('/^' . self::CODE . '$/', $bid) ? $bid : '';
         if (isset($_GET['manifest'])) {
             self::manifest($bid);
@@ -146,7 +183,7 @@ class ZNK_Board
         // del plugin il monitor, che si ricarica da solo, non riusa file vecchi dalla cache.
         $base = (string) wp_parse_url(ZNK_URL, PHP_URL_PATH);
         $imports = [];
-        foreach (['icons', 'ui', 'md', 'boardkey', 'crypto'] as $m) {
+        foreach ($phone ? ['boardkey', 'crypto'] : ['icons', 'ui', 'md', 'boardkey', 'crypto'] as $m) {
             $imports[$base . 'app/js/' . $m . '.js'] = $base . 'app/js/' . $m . '.js?v=' . ZNK_VERSION;
         }
         $map = wp_json_encode(['imports' => $imports], JSON_UNESCAPED_SLASHES);
@@ -163,31 +200,36 @@ class ZNK_Board
             'site' => $site,
             'version' => ZNK_VERSION,
             'bid' => $bid,
+            'link' => self::page_url('collega'),
+            'generic' => self::page_url(),
+            'app' => ZNK_App::url(''),
         ];
         $style = ZNK_Style::app_css();
         echo '<!doctype html><html lang="it"><head><meta charset="utf-8">';
         echo '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">';
-        // Dalla schermata Home (iPad, tablet, PC) si apre a schermo intero, senza le barre del browser.
-        echo '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">';
-        echo '<meta name="apple-mobile-web-app-title" content="Bacheca"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">';
-        echo '<link rel="manifest" href="' . esc_url(add_query_arg('manifest', '1', self::page_url($bid))) . '">';
+        if (!$phone) {
+            // Dalla schermata Home (iPad, tablet, PC) si apre a schermo intero, senza le barre del browser.
+            echo '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">';
+            echo '<meta name="apple-mobile-web-app-title" content="Bacheca"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">';
+            echo '<link rel="manifest" href="' . esc_url(add_query_arg('manifest', '1', self::page_url($bid))) . '">';
+        }
         echo '<link rel="apple-touch-icon" href="' . esc_url($u('icons/apple-touch-icon.png')) . '">';
         echo '<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">';
-        echo '<title>Bacheca · ' . esc_html($site) . '</title>';
+        echo '<title>' . ($phone ? 'Collega un monitor' : 'Bacheca') . ' · ' . esc_html($site) . '</title>';
         echo '<link rel="icon" href="' . esc_url($u('icons/favicon.svg')) . '" type="image/svg+xml">';
         echo '<link rel="stylesheet" href="' . esc_url($u('app.css')) . '">';
-        echo '<link rel="stylesheet" href="' . esc_url($u('board/board.css')) . '">';
+        echo '<link rel="stylesheet" href="' . esc_url($u($phone ? 'board/link.css' : 'board/board.css')) . '">';
         if ($style !== '') {
             echo '<style id="znk-style">' . str_replace('</', '<\\/', $style) . '</style>';
         }
         echo '<script type="importmap">' . $map . '</script>';
         echo '<script type="application/json" id="znk-config">' . wp_json_encode($cfg, JSON_HEX_TAG | JSON_HEX_AMP) . '</script>';
-        echo '</head><body class="wallboard"><div id="board"><div class="boot"><div class="logo">ZN</div><p>Apro la bacheca…</p></div></div>';
+        echo '</head><body class="' . ($phone ? 'blink' : 'wallboard') . '"><div id="board"><div class="boot"><div class="logo">ZN</div><p>' . ($phone ? 'Cerco il monitor…' : 'Apro la bacheca…') . '</p></div></div>';
         echo '<noscript><p style="padding:20px">Per aprire la bacheca serve JavaScript attivo.</p></noscript>';
-        foreach (['vendor/marked.umd.js', 'vendor/purify.min.js', 'vendor/turndown.browser.umd.js', 'vendor/turndown-plugin-gfm.js'] as $v) {
+        foreach ($phone ? [] : ['vendor/marked.umd.js', 'vendor/purify.min.js', 'vendor/turndown.browser.umd.js', 'vendor/turndown-plugin-gfm.js', 'vendor/qrcode.js'] as $v) {
             echo '<script src="' . esc_url($u($v)) . '"></script>';
         }
-        echo '<script type="module" src="' . esc_url($u('board/board-view.js')) . '"></script>';
+        echo '<script type="module" src="' . esc_url($u($phone ? 'board/board-link.js' : 'board/board-view.js')) . '"></script>';
         echo '</body></html>';
         exit;
     }
@@ -231,6 +273,7 @@ class ZNK_Board
             ['/board', 'DELETE', 'o_delete'],
             ['/board/days', 'POST', 'o_days'],
             ['/board/kick', 'POST', 'o_kick'],
+            ['/board/name', 'POST', 'o_name'],
             ['/board/data', 'POST', 'o_data'],
         ];
         foreach ($own as $r) {
@@ -249,9 +292,10 @@ class ZNK_Board
                 },
             ]);
         }
-        // monitor: codice + PIN, poi gettone
-        register_rest_route($ns, '/wall/open', ['methods' => 'POST', 'permission_callback' => $pub, 'callback' => [$c, 'w_open']]);
-        register_rest_route($ns, '/wall/data', ['methods' => 'POST', 'permission_callback' => $pub, 'callback' => [$c, 'w_data']]);
+        // monitor: codice + PIN, poi gettone; pair/*: collegamento con il QR code (monitor: new e poll, telefono: gli altri)
+        foreach (['open', 'data', 'list', 'pair/new', 'pair/poll', 'pair/info', 'pair/open', 'pair/done'] as $w) {
+            register_rest_route($ns, '/wall/' . $w, ['methods' => 'POST', 'permission_callback' => $pub, 'callback' => [$c, 'w_' . str_replace('/', '_', $w)]]);
+        }
     }
 
     private static function err($code, $msg, $status = 400, $extra = [])
@@ -281,10 +325,28 @@ class ZNK_Board
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::t('boards') . ' WHERE bid = %s', $bid));
     }
 
-    private static function of_user($uid)
+    private static function all_of($uid)
     {
         global $wpdb;
-        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::t('boards') . ' WHERE user_id = %d', $uid));
+        return $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . self::t('boards') . ' WHERE user_id = %d ORDER BY created_at, bid', $uid));
+    }
+
+    /** La bacheca indicata, se è dell'utente. Senza codice (app aperta da prima della 3.32.0): l'unica che ha. */
+    private static function mine($p, $uid)
+    {
+        $bid = $p['bid'] ?? '';
+        if (is_string($bid) && $bid !== '') {
+            $b = self::by_id($bid);
+            return $b && (int) $b->user_id === $uid ? $b : null;
+        }
+        $all = self::all_of($uid);
+        return count($all) === 1 ? $all[0] : null;
+    }
+
+    private static function name($v)
+    {
+        $n = is_string($v) ? trim(preg_replace('/\s+/u', ' ', sanitize_text_field($v))) : '';
+        return mb_substr($n, 0, 60);
     }
 
     private static function ts($dt)
@@ -333,16 +395,21 @@ class ZNK_Board
         if (!$b) {
             return ['on' => false, 'url' => self::page_url()];
         }
-        $s = $wpdb->get_row($wpdb->prepare('SELECT COUNT(*) AS n, MAX(last_seen) AS seen FROM ' . self::t('board_sessions') . ' WHERE bid = %s', $b->bid));
+        $s = $wpdb->get_results($wpdb->prepare('SELECT token_hash, name, last_seen FROM ' . self::t('board_sessions') . ' WHERE bid = %s ORDER BY created_at, token_hash', $b->bid));
+        $seen = $s ? max(array_column($s, 'last_seen')) : null;
         return [
             'on' => true,
             'bid' => $b->bid,
+            'name' => $b->name,
             'url' => self::page_url($b->bid),
             'days' => (int) $b->days,
             'exp_at' => $b->exp_at . 'Z',
             'expired' => self::expired($b),
-            'monitors' => (int) $s->n,
-            'last_seen' => $s->seen ? $s->seen . 'Z' : null,
+            'monitors' => count($s),
+            'screens' => array_map(function ($x) {
+                return ['id' => substr($x->token_hash, 0, 16), 'name' => $x->name, 'seen' => $x->last_seen . 'Z'];
+            }, $s),
+            'last_seen' => $seen ? $seen . 'Z' : null,
             'checked_at' => $b->checked_at ? $b->checked_at . 'Z' : null,
         ];
     }
@@ -351,10 +418,11 @@ class ZNK_Board
 
     public static function o_info($p, $uid)
     {
-        return self::info(self::of_user($uid));
+        $all = self::all_of($uid);
+        return ['boards' => array_map([__CLASS__, 'info'], $all), 'generic' => self::page_url()] + self::info($all ? $all[0] : null);
     }
 
-    /** Accende la bacheca o cambia il PIN: chiave nuova, monitor scollegati, copia da rifare. */
+    /** Accende una bacheca o cambia il PIN: chiave nuova, monitor scollegati, copia da rifare. */
     public static function o_pin($p, $uid)
     {
         global $wpdb;
@@ -366,9 +434,12 @@ class ZNK_Board
         if (!$days) {
             return self::err('znk_bad', 'La scadenza va da 1 a ' . self::MAX_DAYS . ' giorni.');
         }
-        $cur = self::of_user($uid);
-        if ($cur && $cur->bid !== $bid) {
-            return self::err('znk_board_other', 'La bacheca è già attiva con un altro indirizzo: riapri questa finestra.', 409);
+        $cur = self::by_id($bid);
+        if ($cur && (int) $cur->user_id !== $uid) {
+            return self::err('znk_board_taken', 'Codice già usato: riprova.', 409);
+        }
+        if (!$cur && count(self::all_of($uid)) >= self::MAX_BOARDS) {
+            return self::err('znk_board_max', 'Hai già ' . self::MAX_BOARDS . ' bacheche: eliminane una per crearne un\'altra.', 409);
         }
         $row = [
             'pin_auth' => self::pin_mac($bid, $p['auth']),
@@ -386,22 +457,19 @@ class ZNK_Board
             $wpdb->delete(self::t('board_sessions'), ['bid' => $bid]);
             $ok = $wpdb->update(self::t('boards'), $row, ['bid' => $bid]);
         } else {
-            if (self::by_id($bid)) {
-                return self::err('znk_board_taken', 'Codice già usato: riprova.', 409);
-            }
-            $ok = $wpdb->insert(self::t('boards'), $row + ['bid' => $bid, 'user_id' => $uid, 'created_at' => ZNK_DB::now()]);
+            $ok = $wpdb->insert(self::t('boards'), $row + ['bid' => $bid, 'user_id' => $uid, 'name' => self::name($p['name'] ?? ''), 'created_at' => ZNK_DB::now()]);
         }
         if ($ok === false) {
             return self::err('znk_db', 'Il sito non è riuscito a salvare la bacheca: riprova più tardi.', 503);
         }
-        return self::info(self::of_user($uid));
+        return self::info(self::by_id($bid));
     }
 
     /** Nuova scadenza, contata da adesso; il PIN resta lo stesso. */
     public static function o_days($p, $uid)
     {
         global $wpdb;
-        $b = self::of_user($uid);
+        $b = self::mine($p, $uid);
         if (!$b) {
             return self::err('znk_not_found', 'La bacheca è spenta.', 404);
         }
@@ -413,22 +481,40 @@ class ZNK_Board
             self::expire($b); // un PIN scaduto e poi rinnovato va comunque riscritto sul monitor
         }
         $wpdb->update(self::t('boards'), ['days' => $days, 'exp_at' => self::exp_from_now($days)], ['bid' => $b->bid]);
-        return self::info(self::of_user($uid));
+        return self::info(self::by_id($b->bid));
     }
 
     public static function o_kick($p, $uid)
     {
         global $wpdb;
-        $b = self::of_user($uid);
-        if ($b) {
+        $b = self::mine($p, $uid);
+        $id = $p['screen'] ?? '';
+        if ($b && is_string($id) && preg_match('/^[a-f0-9]{16}$/', $id)) {
+            $wpdb->query($wpdb->prepare('DELETE FROM ' . self::t('board_sessions') . ' WHERE bid = %s AND token_hash LIKE %s', $b->bid, $id . '%'));
+        } elseif ($b) {
             $wpdb->delete(self::t('board_sessions'), ['bid' => $b->bid]);
         }
         return self::info($b);
     }
 
+    /** Nome nell'elenco del telefono; vuoto = la bacheca non compare. */
+    public static function o_name($p, $uid)
+    {
+        global $wpdb;
+        $b = self::mine($p, $uid);
+        if (!$b) {
+            return self::err('znk_not_found', 'La bacheca è spenta.', 404);
+        }
+        $wpdb->update(self::t('boards'), ['name' => self::name($p['name'] ?? '')], ['bid' => $b->bid]);
+        return self::info(self::by_id($b->bid));
+    }
+
     public static function o_delete($p, $uid)
     {
-        self::delete_user($uid);
+        $b = self::mine($p, $uid);
+        if ($b) {
+            self::delete_board($b->bid);
+        }
         return self::info(null);
     }
 
@@ -436,7 +522,7 @@ class ZNK_Board
     public static function o_data($p, $uid)
     {
         global $wpdb;
-        $b = self::of_user($uid);
+        $b = self::mine($p, $uid);
         if (!$b) {
             return self::err('znk_not_found', 'La bacheca è spenta.', 404);
         }
@@ -463,10 +549,10 @@ class ZNK_Board
 
     // ---------- monitor ----------
 
-    public static function w_open($req)
+    /** Controlla il PIN contando i tentativi: restituisce la chiave chiusa oppure l'errore da mostrare. */
+    private static function check_pin($p)
     {
         global $wpdb;
-        $p = self::body($req);
         $bid = $p['bid'] ?? '';
         $auth = $p['auth'] ?? '';
         if (!is_string($bid) || !preg_match('/^' . self::CODE . '$/', $bid) || !self::hex64($auth)) {
@@ -478,7 +564,7 @@ class ZNK_Board
         }
         if (self::expired($b)) {
             self::expire($b);
-            return self::err('znk_board_expired', 'Il PIN è scaduto: rinnovalo in ZNoteKeeper, Impostazioni › Bacheca.', 403);
+            return self::err('znk_board_expired', 'Il PIN è scaduto: rinnovalo in ZNoteKeeper, Impostazioni › Bacheche.', 403);
         }
         // Il tentativo si conta prima di controllare il PIN: richieste in parallelo non lo aggirano.
         $t = self::t('boards');
@@ -502,15 +588,174 @@ class ZNK_Board
         }
         $wrap = ZNK_Secret::decrypt($b->kwrap, self::wrap_key($bid));
         if ($wrap === false) {
-            return self::err('znk_board_key', 'La bacheca va riattivata: in Impostazioni › Bacheca cambia il PIN.', 409);
+            return self::err('znk_board_key', 'La bacheca va riattivata: in Impostazioni › Bacheche cambia il PIN.', 409);
         }
         $wpdb->update($t, ['fails' => 0, 'lock_until' => null], ['bid' => $bid]);
+        return $wrap;
+    }
+
+    /** Collega un monitor: restituisce il suo gettone, o null se il database non scrive. */
+    private static function new_session($bid, $name = '')
+    {
+        global $wpdb;
+        $now = ZNK_DB::now();
         $tok = ZNK_Secret::token();
-        $ok = $wpdb->insert(self::t('board_sessions'), ['token_hash' => ZNK_Secret::hash($tok), 'bid' => $bid, 'created_at' => $now, 'last_seen' => $now]);
+        $ok = $wpdb->insert(self::t('board_sessions'), ['token_hash' => ZNK_Secret::hash($tok), 'bid' => $bid, 'name' => $name, 'created_at' => $now, 'last_seen' => $now]);
+        return $ok ? $tok : null;
+    }
+
+    public static function w_open($req)
+    {
+        $p = self::body($req);
+        $wrap = self::check_pin($p);
+        if (is_wp_error($wrap)) {
+            return $wrap;
+        }
+        $tok = self::new_session($p['bid']);
+        return $tok ? ['token' => $tok, 'kwrap' => $wrap] : self::err('znk_db', 'Il sito non riesce a collegare il monitor: riprova più tardi.', 503);
+    }
+
+    // ---------- collegamento con il QR code ----------
+
+    /** Bacheche che il proprietario ha messo in elenco. */
+    private static function listed()
+    {
+        global $wpdb;
+        $rows = $wpdb->get_results('SELECT * FROM ' . self::t('boards') . " WHERE name <> '' ORDER BY name, bid LIMIT 200");
+        $out = [];
+        foreach ($rows as $b) {
+            if (ZNK_Users::is_enabled((int) $b->user_id)) {
+                $out[] = ['bid' => $b->bid, 'name' => $b->name, 'expired' => self::expired($b)];
+            }
+        }
+        return $out;
+    }
+
+    public static function w_list($req)
+    {
+        return ['boards' => self::listed()];
+    }
+
+    private static function pair_of($p)
+    {
+        global $wpdb;
+        $code = $p['code'] ?? '';
+        if (!is_string($code) || !preg_match('/^' . self::CODE . '$/', $code)) {
+            return null;
+        }
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::t('board_pairs') . ' WHERE code = %s AND exp_at > %s', $code, ZNK_DB::now()));
+    }
+
+    private static function pair_gone()
+    {
+        return self::err('znk_pair_gone', 'Questo QR code non vale più: inquadra quello che c\'è adesso sul monitor.', 410);
+    }
+
+    /** Il monitor chiede un QR code nuovo e dà la sua chiave pubblica (P-256, 65 byte in base64). */
+    public static function w_pair_new($req)
+    {
+        global $wpdb;
+        $p = self::body($req);
+        $pub = $p['pub'] ?? '';
+        if (!is_string($pub) || !preg_match('/^[A-Za-z0-9+\/]{87}=$/', $pub)) {
+            return self::err('znk_bad', 'Richiesta non valida.');
+        }
+        $t = self::t('board_pairs');
+        $wpdb->query($wpdb->prepare("DELETE FROM $t WHERE exp_at <= %s", ZNK_DB::now()));
+        // Lo stesso monitor che cambia QR code libera quello di prima.
+        $old = self::pair_of(['code' => $p['old'] ?? '']);
+        if ($old && is_string($p['secret'] ?? null) && hash_equals($old->secret_hash, ZNK_Secret::hash($p['secret']))) {
+            $wpdb->delete($t, ['code' => $old->code]);
+        }
+        if ((int) $wpdb->get_var("SELECT COUNT(*) FROM $t") >= self::MAX_PAIRS) {
+            return self::err('znk_pair_busy', 'Troppi monitor in attesa: riprovo tra poco.', 429);
+        }
+        $abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+        $code = '';
+        for ($i = 0; $i < 8; $i++) {
+            $code .= $abc[random_int(0, strlen($abc) - 1)];
+        }
+        $secret = ZNK_Secret::token();
+        $ok = $wpdb->insert($t, ['code' => $code, 'secret_hash' => ZNK_Secret::hash($secret), 'pub' => $pub, 'exp_at' => gmdate('Y-m-d H:i:s', time() + self::PAIR_TTL)]);
         if (!$ok) {
+            return self::err('znk_db', 'Il sito non riesce a preparare il QR code: riprovo tra poco.', 503);
+        }
+        return ['code' => $code, 'secret' => $secret, 'ttl' => self::PAIR_TTL];
+    }
+
+    /** Il monitor chiede se il telefono ha finito. La risposta con la chiave si dà una volta sola. */
+    public static function w_pair_poll($req)
+    {
+        global $wpdb;
+        $p = self::body($req);
+        $q = self::pair_of($p);
+        if (!$q || !is_string($p['secret'] ?? null) || !hash_equals($q->secret_hash, ZNK_Secret::hash($p['secret']))) {
+            return self::pair_gone();
+        }
+        if ($q->box === null) {
+            return ['wait' => true, 'seen' => (bool) $q->seen];
+        }
+        if (!$wpdb->delete(self::t('board_pairs'), ['code' => $q->code])) {
+            return self::pair_gone();
+        }
+        $b = self::by_id($q->bid);
+        if (!$b || self::expired($b)) {
+            return self::pair_gone();
+        }
+        $tok = self::new_session($q->bid, $q->name);
+        if (!$tok) {
             return self::err('znk_db', 'Il sito non riesce a collegare il monitor: riprova più tardi.', 503);
         }
-        return ['token' => $tok, 'kwrap' => $wrap];
+        return ['bid' => $q->bid, 'token' => $tok, 'box' => $q->box];
+    }
+
+    /** Il telefono ha inquadrato il QR code: chiave del monitor ed elenco delle bacheche. */
+    public static function w_pair_info($req)
+    {
+        global $wpdb;
+        $q = self::pair_of(self::body($req));
+        if (!$q || $q->box !== null) {
+            return self::pair_gone();
+        }
+        $wpdb->update(self::t('board_pairs'), ['seen' => 1], ['code' => $q->code]);
+        return ['pub' => $q->pub, 'boards' => self::listed()];
+    }
+
+    /** Il telefono manda bacheca e PIN (già trasformato): riceve la chiave chiusa e il permesso di completare. */
+    public static function w_pair_open($req)
+    {
+        global $wpdb;
+        $p = self::body($req);
+        $q = self::pair_of($p);
+        if (!$q || $q->box !== null) {
+            return self::pair_gone();
+        }
+        $wrap = self::check_pin($p);
+        if (is_wp_error($wrap)) {
+            return $wrap;
+        }
+        $grant = ZNK_Secret::token();
+        $wpdb->update(self::t('board_pairs'), ['bid' => $p['bid'], 'grant_hash' => ZNK_Secret::hash($grant), 'name' => self::name($p['name'] ?? '')], ['code' => $q->code]);
+        return ['kwrap' => $wrap, 'grant' => $grant];
+    }
+
+    /** Il telefono consegna la chiave della bacheca chiusa per il monitor. */
+    public static function w_pair_done($req)
+    {
+        global $wpdb;
+        $p = self::body($req);
+        $q = self::pair_of($p);
+        if (!$q || $q->box !== null || $q->grant_hash === '' || !is_string($p['grant'] ?? null) || !hash_equals($q->grant_hash, ZNK_Secret::hash($p['grant']))) {
+            return self::pair_gone();
+        }
+        $box = $p['box'] ?? '';
+        if (!is_string($box) || strlen($box) > 600 || !preg_match('/^[A-Za-z0-9+\/]{87}=\|b1\.[A-Za-z0-9+\/]+=*$/', $box)) {
+            return self::err('znk_bad', 'Richiesta non valida.');
+        }
+        if (!$wpdb->update(self::t('board_pairs'), ['box' => $box], ['code' => $q->code])) {
+            return self::err('znk_db', 'Il sito non riesce a collegare il monitor: riprova più tardi.', 503);
+        }
+        return ['ok' => true];
     }
 
     public static function w_data($req)
@@ -527,7 +772,7 @@ class ZNK_Board
         }
         if (self::expired($b)) {
             self::expire($b);
-            return self::err('znk_board_gone', 'Il PIN è scaduto: rinnovalo in ZNoteKeeper, Impostazioni › Bacheca.', 401);
+            return self::err('znk_board_gone', 'Il PIN è scaduto: rinnovalo in ZNoteKeeper, Impostazioni › Bacheche.', 401);
         }
         $st = self::t('board_sessions');
         $s = $wpdb->get_row($wpdb->prepare("SELECT * FROM $st WHERE token_hash = %s AND bid = %s", ZNK_Secret::hash($m[2]), $b->bid));

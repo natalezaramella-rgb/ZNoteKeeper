@@ -1,9 +1,10 @@
-// Bacheca per monitor (3.29.0): pagina pubblica. PIN → copia cifrata dei dati → pagine a rotazione.
+// Bacheca per monitor (3.29.0): pagina pubblica. QR code o PIN → copia cifrata dei dati → pagine a rotazione.
+// All'indirizzo unico (senza codice) si parte dal QR code e ci si torna quando il PIN scade.
 // Pensata per 1920×1080; le misure sono in rem legati alla finestra, quindi si adatta agli altri monitor 16:9.
 import { ic, installSprite } from '../js/icons.js';
 import { $, esc, pad, isoDay, dayDiff, parseDay, fmtDay } from '../js/ui.js';
 import { mdToHtml, mdInline } from '../js/md.js';
-import { fromPin, openK, importK, openData, CODE_LEN } from '../js/boardkey.js';
+import { fromPin, openK, importK, openData, newPair, pairTag, checkCode, openFromPhone, CODE_LEN } from '../js/boardkey.js';
 
 const CFG = JSON.parse(document.getElementById('znk-config').textContent);
 const root = $('#board');
@@ -18,9 +19,22 @@ async function kv(mode, fn) {
   const db = await idb();
   try { return await new Promise((res, rej) => { const t = db.transaction('kv', mode); const q = fn(t.objectStore('kv')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); } finally { db.close(); }
 }
-const remember = v => kv('readwrite', s => s.put(v, 'board')).catch(() => {});
-const recall = () => kv('readonly', s => s.get('board')).catch(() => null);
-const forget = () => kv('readwrite', s => s.delete('board')).catch(() => {});
+// L'indirizzo unico e quello di ogni bacheca hanno ciascuno la propria memoria: più finestre non si pestano i piedi.
+const SLOT = CFG.bid ? 'board:' + CFG.bid : 'wall';
+const remember = v => kv('readwrite', s => s.put(v, SLOT)).catch(() => {});
+const get = k => kv('readonly', s => s.get(k)).catch(() => null);
+const drop = k => kv('readwrite', s => s.delete(k)).catch(() => {});
+async function recall() {
+  const me = await get(SLOT);
+  if (me) return me;
+  const old = await get('board'); // prima della 3.32.0 la memoria era una sola
+  return old && (!CFG.bid || CFG.bid === old.bid) ? old : null;
+}
+async function forget() {
+  const me = await recall(), old = await get('board');
+  await drop(SLOT);
+  if (me && old && old.token === me.token) await drop('board');
+}
 
 async function call(path, body, token) {
   let res;
@@ -55,9 +69,82 @@ function flipTheme() {
   applyTheme();
 }
 
+// ---------- QR code ----------
+let Q = null; // { priv, code, secret, exp, t0, timer }
+function endPair() { if (Q) { clearTimeout(Q.timer); Q = null; } }
+function drawQr(canvas, text) {
+  const qr = window.qrcode(0, 'M');
+  qr.addData(text); qr.make();
+  const n = qr.getModuleCount(), cell = 8, pad = 4 * cell, g = canvas.getContext('2d');
+  canvas.width = canvas.height = n * cell + pad * 2;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height); // sempre scuro su bianco: lo legge ogni telefono
+  g.fillStyle = '#000';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) g.fillRect(pad + x * cell, pad + y * cell, cell, cell);
+}
+function askQr(msg = '') {
+  stop(); endPair();
+  baseTheme = '';
+  root.classList.remove('held');
+  root.innerHTML = `<section class="wqr"><button type="button" class="wtheme"></button>
+    <div class="wqrc"><canvas role="img" aria-label="QR code per collegare questo monitor"></canvas></div>
+    <div class="wqrt"><h1>Bacheca</h1>${msg ? `<p class="wold">${esc(msg)}</p>` : ''}
+      <ol><li>Inquadra il QR code con il telefono</li><li>Controlla che il codice sia <b class="wchk">····</b></li><li>Scegli la bacheca e scrivi il PIN</li></ol>
+      <p class="wqs" role="status">Preparo il QR code…</p><button type="button" class="wpinhere">Scrivi il PIN qui</button></div></section>`;
+  $('.wpinhere', root).addEventListener('click', () => { endPair(); askPin(); });
+  applyTheme();
+  const q = Q = { timer: null };
+  newQr(q);
+}
+const say = t => { const e = $('.wqs', root); if (e && e.textContent !== t) e.textContent = t; };
+async function newQr(q) {
+  try {
+    const { priv, pub } = await newPair();
+    const r = await call('pair/new', { pub, old: q.code, secret: q.secret });
+    const url = `${new URL(CFG.link, location.href).href}#${await pairTag(r.code, pub)}`, chk = await checkCode(r.code, pub);
+    if (Q !== q) return;
+    Object.assign(q, { priv, code: r.code, secret: r.secret, exp: Date.now() + (r.ttl - 20) * 1000, t0: q.t0 || Date.now() });
+    drawQr($('.wqrc canvas', root), url);
+    $('.wchk', root).textContent = chk;
+    $('.wqrc', root).classList.add('on');
+    say('Il QR code si rinnova da solo.');
+    q.timer = setTimeout(() => poll(q), 2000);
+  } catch (e) {
+    if (Q !== q) return;
+    $('.wqrc', root).classList.remove('on');
+    say(`${e.message} Riprovo tra poco.`);
+    q.timer = setTimeout(() => newQr(q), 15000);
+  }
+}
+/** Chiede spesso nei primi dieci minuti, poi con più calma: il monitor può restare qui per giorni. */
+async function poll(q) {
+  if (Q !== q) return;
+  if (Date.now() > q.exp) { newQr(q); return; }
+  let wait = Date.now() - q.t0 < 600000 ? 2500 : 8000;
+  try {
+    const r = await call('pair/poll', { code: q.code, secret: q.secret });
+    if (Q !== q) return;
+    if (r.box) {
+      const me = { bid: r.bid, token: r.token, key: await importK(await openFromPhone(q.priv, q.code, r.bid, r.box)) };
+      await remember(me);
+      endPair();
+      start(me);
+      return;
+    }
+    if (r.seen) { say('Telefono collegato: scegli la bacheca e scrivi il PIN.'); wait = 1500; }
+  } catch (e) {
+    if (Q !== q) return;
+    if (!e.offline && e.status !== 503) { newQr(q); return; }
+    say(e.message);
+  }
+  q.timer = setTimeout(() => poll(q), wait);
+}
+/** Da dove si comincia: l'indirizzo unico mostra il QR code, quello di una bacheca chiede il PIN. */
+const enter = msg => CFG.bid ? askPin(msg) : askQr(msg);
+
 // ---------- PIN ----------
 function askPin(msg = '') {
   stop();
+  root.classList.remove('held');
   baseTheme = '';
   let bid = CFG.bid;
   try { bid = bid || localStorage.getItem('znk-board-code') || ''; } catch (e) { /* */ }
@@ -65,19 +152,32 @@ function askPin(msg = '') {
   root.innerHTML = `<form class="wpin" autocomplete="off">
     <button type="button" class="wtheme"></button>
     <div class="logo">ZN</div><h1>Bacheca</h1>
-    ${needCode ? `<label class="wcode">Codice della bacheca<input id="wCode" type="text" maxlength="${CODE_LEN}" value="${esc(bid)}" autocapitalize="off" spellcheck="false" autocomplete="off"></label>` : ''}
+    ${needCode ? `<label class="wcode"><span>Codice della bacheca</span><input id="wCode" type="text" maxlength="${CODE_LEN}" value="${esc(bid)}" autocapitalize="off" spellcheck="false" autocomplete="off"></label>` : ''}
     <label class="sr" for="wPin">PIN di 8 cifre</label>
     <div class="wbox"><input id="wPin" type="text" inputmode="numeric" maxlength="8" autocomplete="off" aria-describedby="wMsg"><div class="wdots" aria-hidden="true">${'<i></i>'.repeat(8)}</div></div>
     <p id="wMsg" role="alert">${esc(msg) || '&nbsp;'}</p>
     <div class="wkeys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '←'].map(k => `<button type="button" data-k="${k}" aria-label="${k === 'C' ? 'Cancella tutto' : k === '←' ? 'Cancella una cifra' : k}">${k}</button>`).join('')}</div>
+    <button type="button" class="wpinhere">Collega con il telefono</button>
   </form>`;
-  const pin = $('#wPin'), code = $('#wCode'), out = $('#wMsg'), dots = [...root.querySelectorAll('.wdots i')];
-  let busy = false;
+  const pin = $('#wPin'), out = $('#wMsg'), dots = [...root.querySelectorAll('.wdots i')];
+  let busy = false, code = $('#wCode');
+  $('.wpinhere', root).addEventListener('click', () => { if (busy) return; if (CFG.bid) location.href = CFG.generic; else askQr(); });
+  // Se ci sono bacheche in elenco si sceglie il nome, invece di copiare il codice.
+  if (needCode) call('list', {}).then(r => {
+    if (!code.isConnected || busy || !r.boards.length) return;
+    const s = document.createElement('select');
+    s.id = 'wCode';
+    for (const b of r.boards) s.add(new Option(b.name, b.bid, false, b.bid === bid));
+    code.replaceWith(s); code = s;
+    s.previousElementSibling.textContent = 'Quale bacheca?';
+    s.addEventListener('change', () => pin.focus());
+    pin.focus();
+  }).catch(() => {});
   const show = () => dots.forEach((d, i) => { d.className = i < pin.value.length ? 'on' : i === pin.value.length ? 'cur' : ''; });
   const go = async () => {
     if (busy || pin.value.length < 8) return;
     const b = needCode ? code.value.trim().toLowerCase() : CFG.bid;
-    if (b.length !== CODE_LEN) { out.textContent = `Scrivi il codice di ${CODE_LEN} caratteri: è la fine dell'indirizzo in Impostazioni › Bacheca.`; code.focus(); return; }
+    if (b.length !== CODE_LEN) { out.textContent = `Scrivi il codice di ${CODE_LEN} caratteri: è la fine dell'indirizzo in Impostazioni › Bacheche.`; code.focus(); return; }
     busy = true; pin.disabled = true; out.textContent = 'Controllo il PIN…';
     try {
       const { auth, wrap } = await fromPin(b, pin.value);
@@ -154,7 +254,7 @@ const VIEWS = {
   projects: {
     title: 'Progetti',
     note: d => plural(d.length, 'progetto', 'progetti'),
-    html: (d, days) => d.length ? `<div class="wgrid n${d.length}">${d.map(p => projCard(p, days)).join('')}</div>` : empty('Nessun progetto da mostrare', 'Scegli gli stati dei progetti in Impostazioni › Bacheca.'),
+    html: (d, days) => d.length ? `<div class="wgrid n${d.length}">${d.map(p => projCard(p, days)).join('')}</div>` : empty('Nessun progetto da mostrare', 'Scegli gli stati dei progetti in Impostazioni › Bacheche.'),
   },
   due: {
     title: 'Attività in scadenza',
@@ -202,7 +302,7 @@ async function pull() {
     head();
   } catch (e) {
     if (W !== w) return;
-    if (e.status === 401) { await forget(); askPin(e.message); return; }
+    if (e.status === 401) { await forget(); enter(e.message); return; }
     w.offline = true;
     if (!w.snap) wait('Bacheca non disponibile', `${e.message} Riprovo tra poco.`); else head();
   } finally { w.pulling = false; w.next = Date.now() + every(w) * 1000; }
@@ -219,7 +319,7 @@ function build() {
     if (!v) continue;
     w.list.push({ id: p.id, html: v.html(p.data, s.days), sec: Math.max(3, +p.sec || 20), title: v.title, note: v.note(p.data, s.days) });
   }
-  if (!w.list.length) { wait('Nessuna pagina da mostrare', 'Scegli le pagine in Impostazioni › Bacheca.'); return; }
+  if (!w.list.length) { wait('Nessuna pagina da mostrare', 'Scegli le pagine in Impostazioni › Bacheche.'); return; }
   if (!$('.wtop', root)) {
     w.html = '';
     root.innerHTML = `<div class="wtop"><div class="wtit"><h1></h1><span class="wnote"></span></div><div class="wright"><span class="wstat" role="status"></span><button type="button" class="wtheme"></button><div class="wclock"><b></b><span></span></div></div></div>
@@ -367,5 +467,5 @@ awake();
 (async () => {
   if (!window.isSecureContext || !crypto.subtle) { root.innerHTML = '<div class="wempty full"><h2>Serve una connessione sicura</h2><p>Apri la bacheca con un indirizzo che inizia per https.</p></div>'; return; }
   const me = await recall();
-  if (me && me.key && me.token && (!CFG.bid || CFG.bid === me.bid)) start(me); else askPin();
+  if (me && me.key && me.token) start(me); else enter();
 })();
