@@ -135,6 +135,10 @@ class ZNK_Board
         nocache_headers();
         $site = wp_specialchars_decode(get_bloginfo('name'), ENT_QUOTES);
         $bid = (string) get_query_var('znkb');
+        $bid = preg_match('/^' . self::CODE . '$/', $bid) ? $bid : '';
+        if (isset($_GET['manifest'])) {
+            self::manifest($bid);
+        }
         $u = function ($rel) {
             return ZNK_URL . 'app/' . $rel . '?v=' . ZNK_VERSION;
         };
@@ -158,11 +162,16 @@ class ZNK_Board
             'rest' => esc_url_raw(rest_url('znk/v1/')),
             'site' => $site,
             'version' => ZNK_VERSION,
-            'bid' => preg_match('/^' . self::CODE . '$/', $bid) ? $bid : '',
+            'bid' => $bid,
         ];
         $style = ZNK_Style::app_css();
         echo '<!doctype html><html lang="it"><head><meta charset="utf-8">';
-        echo '<meta name="viewport" content="width=device-width,initial-scale=1">';
+        echo '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">';
+        // Dalla schermata Home (iPad, tablet, PC) si apre a schermo intero, senza le barre del browser.
+        echo '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">';
+        echo '<meta name="apple-mobile-web-app-title" content="Bacheca"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">';
+        echo '<link rel="manifest" href="' . esc_url(add_query_arg('manifest', '1', self::page_url($bid))) . '">';
+        echo '<link rel="apple-touch-icon" href="' . esc_url($u('icons/apple-touch-icon.png')) . '">';
         echo '<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">';
         echo '<title>Bacheca · ' . esc_html($site) . '</title>';
         echo '<link rel="icon" href="' . esc_url($u('icons/favicon.svg')) . '" type="image/svg+xml">';
@@ -180,6 +189,29 @@ class ZNK_Board
         }
         echo '<script type="module" src="' . esc_url($u('board/board-view.js')) . '"></script>';
         echo '</body></html>';
+        exit;
+    }
+
+    /** Icona sulla schermata Home: riapre proprio questa bacheca. */
+    private static function manifest($bid)
+    {
+        $url = self::page_url($bid);
+        $icon = function ($file, $size, $purpose) {
+            return ['src' => ZNK_URL . 'app/icons/' . $file . '?v=' . ZNK_VERSION, 'sizes' => $size . 'x' . $size, 'type' => 'image/png', 'purpose' => $purpose];
+        };
+        header('Content-Type: application/manifest+json; charset=utf-8');
+        header('X-Content-Type-Options: nosniff');
+        echo wp_json_encode([
+            'id' => $url,
+            'name' => 'Bacheca',
+            'short_name' => 'Bacheca',
+            'lang' => 'it',
+            'start_url' => $url,
+            'scope' => $url,
+            'display' => 'standalone',
+            'display_override' => ['fullscreen', 'standalone'],
+            'icons' => [$icon('icon-192.png', 192, 'any'), $icon('icon-512.png', 512, 'any'), $icon('maskable-192.png', 192, 'maskable'), $icon('maskable-512.png', 512, 'maskable')],
+        ], JSON_UNESCAPED_SLASHES);
         exit;
     }
 
