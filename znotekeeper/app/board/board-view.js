@@ -33,14 +33,36 @@ async function call(path, body, token) {
   return j;
 }
 
+// ---------- tema ----------
+// Vale quello scelto in Impostazioni; il pulsante sulla bacheca lo cambia solo su questo monitor.
+let baseTheme = '';
+const ownTheme = () => { try { const t = localStorage.getItem('znk-board-theme'); return ['dark', 'light'].includes(t) ? t : ''; } catch (e) { return ''; } };
+function applyTheme() {
+  const t = ownTheme() || baseTheme;
+  if (t) document.documentElement.dataset.theme = t; else document.documentElement.removeAttribute('data-theme');
+  const b = $('.wtheme', root), dark = isDark();
+  if (b) { b.innerHTML = ic(dark ? 'sun' : 'moon'); b.title = dark ? 'Passa al tema chiaro' : 'Passa al tema scuro'; b.setAttribute('aria-label', b.title); }
+}
+function isDark() {
+  const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  c.fillStyle = getComputedStyle(document.body).backgroundColor; c.fillRect(0, 0, 1, 1);
+  const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
+  return r * 0.3 + g * 0.59 + b * 0.11 < 128;
+}
+function flipTheme() {
+  try { localStorage.setItem('znk-board-theme', isDark() ? 'light' : 'dark'); } catch (e) { /* */ }
+  applyTheme();
+}
+
 // ---------- PIN ----------
 function askPin(msg = '') {
   stop();
-  document.documentElement.removeAttribute('data-theme');
+  baseTheme = '';
   let bid = CFG.bid;
   try { bid = bid || localStorage.getItem('znk-board-code') || ''; } catch (e) { /* */ }
   const needCode = !CFG.bid;
   root.innerHTML = `<form class="wpin" autocomplete="off">
+    <button type="button" class="wtheme"></button>
     <div class="logo">ZN</div><h1>Bacheca</h1>
     ${needCode ? `<label class="wcode">Codice della bacheca<input id="wCode" type="text" maxlength="${CODE_LEN}" value="${esc(bid)}" autocapitalize="off" spellcheck="false" autocomplete="off"></label>` : ''}
     <label class="sr" for="wPin">PIN di 8 cifre</label>
@@ -76,14 +98,13 @@ function askPin(msg = '') {
     show(); go();
   });
   root.querySelector('form').addEventListener('submit', e => { e.preventDefault(); go(); });
-  show();
+  show(); applyTheme();
   (needCode && !bid ? code : pin).focus();
 }
 
 // ---------- pagine ----------
-// Ogni pagina: title, screens(dati, giorni) → elenco di schermate HTML, note(dati, giorni) → riassunto in alto.
+// Ogni pagina: title, html(dati, giorni) → contenuto (se è più alto dello schermo scorre da solo), note(dati, giorni) → riassunto in alto.
 // Una pagina nuova si aggiunge qui e in PAGES di js/board.js.
-const chunk = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const ini = n => String(n).split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 const hue = n => `var(--s${[...String(n)].reduce((a, c) => a + c.charCodeAt(0), 0) % 6 + 1})`;
@@ -106,19 +127,33 @@ function projCard(p, days) {
       ${due.slice(0, 2).map(x => `<div class="wd"><span class="wday ${cls(x.d)}">${esc(dayLab(x))}</span><span class="tt">${mdInline(x.t)}</span></div>`).join('')}` : '<div class="wsum none">Nessuna attività in scadenza</div>'}</footer>
   </article>`;
 }
-const PER_PROJ = 6, ROWS = 8;
 function dueRow(x) {
+  const late = dayDiff(x.d) < 0, when = late ? dayLab(x) : x.h;
   const sub = [x.up, x.p || x.l].filter(Boolean).join(' › ');
-  const d = parseDay(x.d);
-  return `<div class="wrow ${cls(x.d)}"><div class="wdate"><b>${d.getDate()}</b><span>${d.toLocaleDateString('it-IT', { month: 'short' })}</span></div>
-    <div class="wmain"><div class="tt">${x.s ? ic('star', 'sm') : ''}${mdInline(x.t)}</div><div class="sub">${esc(sub)}</div></div>
-    <div class="wend"><span class="wday ${cls(x.d)}">${esc(dayLab(x))}</span>${who(x.r)}</div></div>`;
+  return `<div class="wrow ${cls(x.d)}"><div class="wmain"><div class="tt">${x.s ? ic('star', 'sm') : ''}${mdInline(x.t)}</div><div class="sub">${esc(sub)}</div></div>
+    <div class="wend">${when ? `<span class="wday ${cls(x.d)}">${esc(when)}</span>` : ''}${who(x.r)}</div></div>`;
 }
+// Scadenze raggruppate: tutte le scadute insieme (ogni riga dice da quando), poi un gruppo per giorno.
+function dueGroups(l) {
+  const out = [];
+  for (const x of l) {
+    const late = dayDiff(x.d) < 0, k = late ? 'late' : x.d;
+    let g = out[out.length - 1];
+    if (!g || g.k !== k) {
+      const n = dayDiff(x.d), long = parseDay(x.d).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+      g = { k, c: cls(x.d), t: late ? 'Scadute' : n === 0 ? 'Oggi' : n === 1 ? 'Domani' : long, s: !late && n < 2 ? long : '', items: [] };
+      out.push(g);
+    }
+    g.items.push(x);
+  }
+  return out;
+}
+const dueGroup = g => `<section><h2 class="wday-h ${g.c}"><span>${esc(g.t)}</span>${g.s ? `<small>${esc(g.s)}</small>` : ''}<b>${g.items.length}</b></h2><div class="wrows">${g.items.map(dueRow).join('')}</div></section>`;
 const VIEWS = {
   projects: {
     title: 'Progetti',
     note: d => plural(d.length, 'progetto', 'progetti'),
-    screens: (d, days) => d.length ? chunk(d, PER_PROJ).map(c => `<div class="wgrid n${c.length}">${c.map(p => projCard(p, days)).join('')}</div>`) : [empty('Nessun progetto da mostrare', 'Scegli gli stati dei progetti in Impostazioni › Bacheca.')],
+    html: (d, days) => d.length ? `<div class="wgrid n${d.length}">${d.map(p => projCard(p, days)).join('')}</div>` : empty('Nessun progetto da mostrare', 'Scegli gli stati dei progetti in Impostazioni › Bacheca.'),
   },
   due: {
     title: 'Attività in scadenza',
@@ -126,17 +161,20 @@ const VIEWS = {
       const l = d.filter(within(days)), late = l.filter(x => dayDiff(x.d) < 0).length, now = l.filter(x => dayDiff(x.d) === 0).length, next = l.length - late - now;
       return [late && `<b class="late">${plural(late, 'scaduta', 'scadute')}</b>`, now && `<b class="today">${now} oggi</b>`, next && (days === 1 ? `${next} domani` : `${next} nei prossimi ${days} giorni`)].filter(Boolean).join(' · ');
     },
-    screens: (d, days) => { const l = d.filter(within(days)); return l.length ? chunk(l, ROWS * 2).map(c => `<div class="wcols">${chunk(c, ROWS).map(k => `<div>${k.map(dueRow).join('')}</div>`).join('')}</div>`) : [empty('Nessuna attività in scadenza', days ? `Niente di scaduto e niente ${days === 1 ? 'fino a domani' : `nei prossimi ${days} giorni`}.` : 'Niente di scaduto e niente per oggi.')]; },
+    html: (d, days) => { const l = d.filter(within(days)); return l.length ? `<div class="wdue">${dueGroups(l).map(dueGroup).join('')}</div>` : empty('Nessuna attività in scadenza', days ? `Niente di scaduto e niente ${days === 1 ? 'fino a domani' : `nei prossimi ${days} giorni`}.` : 'Niente di scaduto e niente per oggi.'); },
   },
 };
 
 // ---------- rotazione ----------
+// I secondi scelti valgono per una schermata. Una pagina più alta dello schermo scorre piano da sola e dura in
+// proporzione (2 schermate e mezza = 2,5 volte): ferma all'inizio e alla fine per metà dei secondi, e nel mezzo
+// ogni riga resta visibile proprio per i secondi scelti.
 let W = null; // { me, ver, snap, checked, offline, list, i, left, dur, paused, timers }
 function stop() { if (!W) return; W.timers.forEach(clearInterval); W = null; }
 
 async function start(me) {
   stop();
-  const w = W = { me, ver: -1, snap: null, checked: null, offline: false, list: [], i: 0, page: '', sub: 0, left: 0, dur: 0, paused: false, day: isoDay(new Date()), timers: [] };
+  const w = W = { me, ver: -1, snap: null, checked: null, offline: false, list: [], i: 0, page: '', el: 0, dur: 0, paused: false, day: isoDay(new Date()), timers: [] };
   root.innerHTML = '<div class="boot"><div class="logo">ZN</div><p>Carico la bacheca…</p></div>';
   w.timers.push(setInterval(pull, POLL), setInterval(tick, 250));
   await pull();
@@ -172,38 +210,58 @@ function wait(h, p) { root.innerHTML = `<div class="wempty full"><h2>${esc(h)}</
 /** Ricalcola le schermate con i dati nuovi (o a mezzanotte) restando sulla pagina che si stava guardando. */
 function build() {
   const w = W, s = w.snap;
-  const t = ['dark', 'light'].includes(s.theme) ? s.theme : '';
-  if (t) document.documentElement.dataset.theme = t; else document.documentElement.removeAttribute('data-theme');
+  baseTheme = ['dark', 'light'].includes(s.theme) ? s.theme : '';
   w.list = [];
   for (const p of s.pages) {
     const v = VIEWS[p.id];
     if (!v) continue;
-    const sc = v.screens(p.data, s.days);
-    sc.forEach((html, k) => w.list.push({ id: p.id, k, n: sc.length, html, sec: Math.max(3, +p.sec || 20), title: v.title, note: v.note(p.data, s.days) }));
+    w.list.push({ id: p.id, html: v.html(p.data, s.days), sec: Math.max(3, +p.sec || 20), title: v.title, note: v.note(p.data, s.days) });
   }
   if (!w.list.length) { wait('Nessuna pagina da mostrare', 'Scegli le pagine in Impostazioni › Bacheca.'); return; }
   if (!$('.wtop', root)) {
     w.html = '';
-    root.innerHTML = `<div class="wtop"><div class="wtit"><h1></h1><span class="wnote"></span></div><div class="wright"><span class="wstat" role="status"></span><div class="wclock"><b></b><span></span></div></div></div>
+    root.innerHTML = `<div class="wtop"><div class="wtit"><h1></h1><span class="wnote"></span></div><div class="wright"><span class="wstat" role="status"></span><button type="button" class="wtheme"></button><div class="wclock"><b></b><span></span></div></div></div>
       <main class="wmainarea" aria-live="off"></main><div class="wfoot"><div class="wdotsn"></div><div class="wbar"><i></i></div></div>`;
   }
-  let i = w.list.findIndex(x => x.id === w.page && x.k === w.sub);
-  if (i < 0) i = Math.max(0, w.list.findIndex(x => x.id === w.page));
-  const same = w.i === i && w.dur === w.list[i].sec;
-  show(i, same);
+  applyTheme();
+  const i = w.list.findIndex(x => x.id === w.page);
+  show(Math.max(0, i), i >= 0);
 }
-function show(i, keepTime = false) {
+/** keep: stessa pagina con dati nuovi, continua da dove era. */
+function show(i, keep = false) {
   const w = W, x = w.list[i];
-  w.i = i; w.page = x.id; w.sub = x.k;
-  if (!keepTime) { w.dur = x.sec; w.left = x.sec; }
+  w.i = i; w.page = x.id;
+  if (!keep) w.el = 0;
   w.at = Date.now();
   const m = $('.wmainarea', root);
-  if (w.html !== x.html || !m.firstChild) { m.innerHTML = x.html; w.html = x.html; fit(m); }
+  if (!keep || w.html !== x.html || !m.firstChild) {
+    m.innerHTML = x.html; w.html = x.html;
+    m.classList.toggle('still', keep);
+    fit(m);
+  }
+  measure();
+  scroll();
   $('.wtit h1', root).textContent = x.title;
   $('.wnote', root).innerHTML = x.note;
-  $('.wdotsn', root).innerHTML = w.list.length > 1 ? w.list.map((y, k) => `<i class="${k === i ? 'on' : ''} ${k && y.id !== w.list[k - 1].id ? 'gap' : ''}"></i>`).join('') : '';
+  $('.wdotsn', root).innerHTML = w.list.length > 1 ? w.list.map((y, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('') : '';
   head();
 }
+function measure() {
+  const w = W, m = $('.wmainarea', root), sec = w.list[w.i].sec;
+  w.over = Math.max(0, m.scrollHeight - m.clientHeight);
+  if (w.over < 6) w.over = 0;
+  w.sec = sec;
+  w.dur = sec * (1 + w.over / Math.max(1, m.clientHeight));
+}
+const elapsed = () => W.el + (W.paused ? 0 : (Date.now() - W.at) / 1000);
+function scroll() {
+  const w = W, m = w && $('.wmainarea', root);
+  if (!m || !w.dur) return;
+  const move = w.dur - w.sec, k = move > 0 ? Math.min(1, Math.max(0, (elapsed() - w.sec / 2) / move)) : 0;
+  m.scrollTop = w.over * k;
+  m.classList.toggle('below', w.over > 0 && k < 1);
+}
+(function frame() { if (W && W.over) scroll(); requestAnimationFrame(frame); })();
 /** Gli stati più lunghi della scheda sfumano in fondo invece di essere tagliati a metà riga. */
 function fit(m) { m.querySelectorAll('.wstate').forEach(s => s.classList.toggle('more', s.scrollHeight > s.clientHeight + 2)); }
 function head() {
@@ -225,10 +283,11 @@ function tick() {
   w.at = now;
   const day = isoDay(new Date());
   if (day !== w.day) { w.day = day; build(); }
-  if (!w.paused) w.left -= dt;
-  if (w.left <= 0) { if (w.list.length > 1) show((w.i + 1) % w.list.length); else w.left = w.dur; }
+  if (!w.paused) w.el += dt;
+  measure();
+  if (w.el >= w.dur) { if (w.list.length > 1 || w.over) show((w.i + 1) % w.list.length); else w.el = 0; }
   const b = $('.wbar i', root);
-  if (b) b.style.transform = `scaleX(${w.list.length > 1 ? Math.min(1, Math.max(0, 1 - w.left / w.dur)) : 0})`;
+  if (b) b.style.transform = `scaleX(${w.list.length > 1 || w.over ? Math.min(1, w.el / w.dur) : 0})`;
   if (Math.floor(now / 5000) !== w.sec5) { w.sec5 = Math.floor(now / 5000); head(); }
 }
 
@@ -239,10 +298,12 @@ document.addEventListener('keydown', e => {
   const n = W.list.length;
   if (e.key === 'ArrowRight') show((W.i + 1) % n);
   else if (e.key === 'ArrowLeft') show((W.i + n - 1) % n);
-  else if (e.key === ' ') { e.preventDefault(); W.paused = !W.paused; head(); }
+  else if (e.key === ' ') { e.preventDefault(); W.el = elapsed(); W.at = Date.now(); W.paused = !W.paused; head(); }
+  else if (e.key === 't' || e.key === 'T') flipTheme();
   else if (e.key === 'f' || e.key === 'F') full();
 });
-root.addEventListener('dblclick', () => { if (W) full(); });
+root.addEventListener('dblclick', e => { if (W && !e.target.closest('.wtheme')) full(); });
+root.addEventListener('click', e => { const b = e.target.closest('.wtheme'); if (b) { flipTheme(); b.blur(); } });
 let idleT = null;
 document.addEventListener('mousemove', () => { document.body.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.toggle('idle', !!W), 3000); });
 window.addEventListener('resize', () => { const m = $('.wmainarea', root); if (m) fit(m); });

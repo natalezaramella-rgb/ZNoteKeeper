@@ -195,7 +195,7 @@ Dal menu ⋯ di un diario: «Condividi con un link…». Chi ha il link apre il 
 == Bacheca per monitor ==
 
 Dalla 3.29.0, da Impostazioni › Bacheca: una pagina per un monitor full HD (/znotekeeper/bacheca/<codice>) che si apre con un PIN di 8 cifre, senza utente e password.
-* Pagine a rotazione, ognuna con i suoi secondi: Progetti (responsabile, ultimo stato, attività in scadenza) e Attività in scadenza (scadute, di oggi e dei prossimi N giorni). Sul monitor: frecce per cambiare pagina, spazio per fermare, F per lo schermo intero.
+* Pagine a rotazione, ognuna con i suoi secondi: Progetti (responsabile, ultimo stato, attività in scadenza) e Attività in scadenza (scadute, di oggi e dei prossimi N giorni, raggruppate per giorno). I secondi valgono per una schermata: una pagina più lunga scorre da sola e dura in proporzione. Sul monitor: frecce per cambiare pagina, spazio per fermare, F per lo schermo intero, T per il tema chiaro o scuro (solo su quel monitor; il tema predefinito è in Impostazioni).
 * Il PIN scade dopo i giorni scelti (1-3650). Alla scadenza, al cambio del PIN o spegnendo la bacheca i monitor si scollegano.
 * Il PIN non apre lo spazio dell'utente: apre solo una copia dei dati mostrati, cifrata nel browser del proprietario. La chiave della copia è chiusa con il PIN e con la chiave del sito (salt di wp-config.php). Dopo 5 PIN sbagliati si aspetta 15 minuti, poi un'ora, poi sei.
 * Limite: chi ha sia il database sia wp-config.php può provare tutti i PIN e leggere la copia (non il resto delle note).
