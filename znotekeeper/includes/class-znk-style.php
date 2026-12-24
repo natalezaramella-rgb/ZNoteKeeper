@@ -24,6 +24,12 @@ class ZNK_Style
 {
     const OPT = 'znk_style';
     const DEFAULT_ACCENT = '#136F5E';
+    // Colori di stato, evidenziatori e testo colorato: gli stessi di app.css. Vanno dati insieme alla tavolozza:
+    // un sito scuro resta scuro anche su un dispositivo in modalità chiara, dove app.css darebbe quelli chiari.
+    const STATUS = [
+        'light' => '--due:#9A4E06;--due-soft:#FBE9D3;--danger:#B3261E;--danger-soft:#F9DEDC;--mail:#3552A0;--mail-soft:#E2E8F7;--s1:#D9640F;--s2:#1E8A4C;--s3:#2F62C9;--s4:#7A47C2;--s5:#C2366B;--s6:#0E8B95;--hl-y:#FFEE8A;--hl-g:#C9F0D4;--hl-b:#CDE4FF;--hl-p:#FFD3E5;--hl-o:#FFDDB8;--tc-r:#C62828;--tc-o:#C2560A;--tc-g:#1E7A44;--tc-b:#2F62C9;--tc-v:#7A47C2;--tc-m:#6B7280',
+        'dark' => '--due:#F0A458;--due-soft:#3A2710;--danger:#F2857C;--danger-soft:#3D1A18;--mail:#93ABEC;--mail-soft:#1D2744;--s1:#F08A3E;--s2:#4CC07A;--s3:#6F95E8;--s4:#A881E3;--s5:#E9709B;--s6:#3CC0C9;--hl-y:rgba(255,213,0,.34);--hl-g:rgba(76,192,122,.34);--hl-b:rgba(80,160,255,.36);--hl-p:rgba(233,112,155,.38);--hl-o:rgba(240,138,62,.38);--tc-r:#FF7A72;--tc-o:#FFA45C;--tc-g:#5FD38E;--tc-b:#7FA8FF;--tc-v:#BE98FF;--tc-m:#9AA5AF',
+    ];
     const FALLBACK_BODY = '"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",sans-serif';
     const FALLBACK_HEAD = '"Bricolage Grotesque","Avenir Next","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif';
 
@@ -419,7 +425,7 @@ class ZNK_Style
         }
         $css .= '--scrim:' . ($p['scheme'] === 'dark' ? 'rgba(0,0,0,.55)' : 'rgba(10,20,17,.38)') . ';';
         $css .= '--accent-shadow:' . self::rgba($p['accent'], .45) . ';';
-        return $css . 'color-scheme:' . $p['scheme'];
+        return $css . self::STATUS[$p['scheme']] . ';color-scheme:' . $p['scheme'];
     }
 
     /** CSS da mettere dopo app.css. Stringa vuota = aspetto originale. */
