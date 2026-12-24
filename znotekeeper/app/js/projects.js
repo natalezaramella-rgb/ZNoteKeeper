@@ -128,7 +128,7 @@ export function laneField() {
   const ch = choiceFields();
   return ch.find(f => f.id === store.settings().projLaneBy) || ch[0] || null;
 }
-function optColor(f, v) {
+export function optColor(f, v) {
   const c = f && f.colors && stCss(f.colors[v]);
   if (c) return c;
   const i = f && f.opts ? f.opts.indexOf(v) : -1;
