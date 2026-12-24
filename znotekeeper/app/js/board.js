@@ -8,7 +8,9 @@ import * as store from './store.js';
 import { S } from './store.js';
 import { api } from './api.js';
 import * as projects from './projects.js';
-import { ME } from './meet.js';
+import { ME, AST, actState } from './meet.js';
+import { projTagsOf } from './tags.js';
+import { taskTagsOf } from './md.js';
 import { newCode, newPin, newKey, okPin, weakPin, sha, fromPin, importK, sealK, sealData } from './boardkey.js';
 
 const OFF_RX = /conclu|archiv|chius|annull|cancell|abbandon|termin/i;
@@ -29,7 +31,8 @@ function config() {
   const c = (conf() || {}).cfg || {};
   const pages = {};
   for (const p of PAGES) { const x = (c.pages || {})[p.id] || {}; pages[p.id] = { on: x.on !== false, sec: num(x.sec, p.sec, 3, 3600) }; }
-  return { days: num(c.days, 7, 0, 90), theme: ['dark', 'light'].includes(c.theme) ? c.theme : 'auto', states: Array.isArray(c.states) ? c.states : null, skipLists: Array.isArray(c.skipLists) ? c.skipLists : [], pages };
+  const list = x => Array.isArray(x) ? x : [];
+  return { days: num(c.days, 7, 0, 90), every: num(c.every, 30, 5, 3600), ptags: list(c.ptags), atags: list(c.atags), theme: ['dark', 'light'].includes(c.theme) ? c.theme : 'auto', states: Array.isArray(c.states) ? c.states : null, acts: Array.isArray(c.acts) ? c.acts : OPEN_ST.map(([k]) => k), skipLists: Array.isArray(c.skipLists) ? c.skipLists : [], pages };
 }
 
 // ---------- dati mostrati in bacheca ----------
@@ -41,18 +44,36 @@ function defaultStates() {
   const hid = f ? projects.hiddenOf(f.id) : [];
   return stateOpts().filter(o => !hid.includes(o) && !OFF_RX.test(o));
 }
+// Stato delle attività: è quello dell'azione di progetto o di riunione da cui nascono; le altre, finché aperte, sono «Da fare».
+const OPEN_ST = AST.filter(([k]) => k !== 'done');
+const meetAct = t => { const m = alive(t.d.meet); return (m && (m.d.act || []).find(a => a.task === t.id)) || null; };
+function taskState(t) {
+  const n = alive(t.d.pact), a = n ? n.d : meetAct(t), st = a && (n ? a.st : actState(a));
+  return OPEN_ST.some(([k]) => k === st) ? st : 'todo';
+}
+// Filtro per tag: nessun tag scelto = tutto; con più tag ne basta uno. Le attività valgono anche con i tag del loro progetto.
+const tagOk = (want, ...have) => !want.length || have.some(l => l.some(t => want.includes(t)));
+const actTags = a => { const t = alive(a.task); return [...taskTagsOf({ title: a.t, notes: a.det }), ...(t ? taskTagsOf(t.d) : [])]; };
+/** Tag in uso nei progetti e nelle attività aperte, più quelli già scelti: { p, a }. */
+function tagOpts(c) {
+  const ps = projects.allProjects(), p = new Set([...c.ptags, ...ps.flatMap(projTagsOf)]);
+  const acts = ps.flatMap(x => projects.projActs(x.id)).filter(x => x.st !== 'done');
+  const a = new Set([...c.atags, ...p, ...store.all('task').filter(t => !t.completed).flatMap(t => taskTagsOf(t.d)), ...acts.flatMap(x => actTags(x.a))]);
+  const az = x => [...x].sort((m, n) => m.localeCompare(n, 'it'));
+  return { p: az(p), a: az(a) };
+}
 const okDay = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
 function lastDay(cfg) { const d = today(); d.setDate(d.getDate() + cfg.days + MARGIN); return isoDay(d); }
 
 function projectsData(cfg) {
   const states = new Set(cfg.states || defaultStates());
-  const max = lastDay(cfg), f = projects.laneField(), cl = !!store.settings().showClaudeProjTasks;
-  return projects.allProjects().filter(p => states.has(stateOf(p))).map(p => {
-    const due = [];
-    for (const x of projects.projActs(p.id)) if (x.st !== 'done' && okDay(x.a.due) && x.a.due <= max) due.push({ t: x.a.t || 'Azione', d: x.a.due, r: (x.a.resp || []).map(person) });
+  const max = lastDay(cfg), acts = new Set(cfg.acts), f = projects.laneField(), cl = !!store.settings().showClaudeProjTasks;
+  return projects.allProjects().filter(p => states.has(stateOf(p)) && tagOk(cfg.ptags, projTagsOf(p))).map(p => {
+    const due = [], pt = projTagsOf(p);
+    for (const x of projects.projActs(p.id)) if (acts.has(x.st) && okDay(x.a.due) && x.a.due <= max && tagOk(cfg.atags, pt, actTags(x.a))) due.push({ t: x.a.t || 'Azione', d: x.a.due, r: (x.a.resp || []).map(person) });
     for (const t of projects.projTasks(p.id)) {
       const d = t.d.due && t.d.due.date;
-      if (!t.completed && okDay(d) && d <= max && (cl || t.d.by !== 'claude')) due.push({ t: t.d.title || 'Senza titolo', d, h: t.d.due.time || '', r: (t.d.resp || []).map(person) });
+      if (!t.completed && acts.has(taskState(t)) && okDay(d) && d <= max && (cl || t.d.by !== 'claude') && tagOk(cfg.atags, pt, taskTagsOf(t.d))) due.push({ t: t.d.title || 'Senza titolo', d, h: t.d.due.time || '', r: (t.d.resp || []).map(person) });
     }
     due.sort((a, b) => a.d.localeCompare(b.d) || (a.h || '').localeCompare(b.h || ''));
     const st = stateOf(p), s = p.d.state || {};
@@ -64,7 +85,7 @@ function projectsData(cfg) {
 }
 
 function dueData(cfg) {
-  const max = lastDay(cfg), skip = new Set(cfg.skipLists), cl = !!store.settings().showClaudeTasks;
+  const max = lastDay(cfg), skip = new Set(cfg.skipLists), acts = new Set(cfg.acts), cl = !!store.settings().showClaudeTasks;
   const out = [];
   for (const t of store.all('task')) {
     const d = t.d.due && t.d.due.date;
@@ -72,9 +93,12 @@ function dueData(cfg) {
     let l = alive(t.parent_id), up = null;
     if (l && l.kind === 'task') { up = l; if (up.completed || (!cl && up.d.by === 'claude')) continue; l = alive(l.parent_id); }
     if (!l || l.kind !== 'list' || skip.has(l.id)) continue;
-    const m = alive(t.d.meet), act = m && (m.d.act || []).find(a => a.task === t.id);
+    const st = taskState(up || t); // una sotto-attività segue lo stato della sua attività
+    if (!acts.has(st)) continue;
+    const m = alive(t.d.meet), act = meetAct(t);
     const p = alive(t.d.proj) || alive(act && act.proj) || alive(m && m.d.proj);
-    out.push({ t: t.d.title || 'Senza titolo', d, h: t.d.due.time || '', l: l.d.title || '', p: p ? p.d.title || '' : '', up: up ? up.d.title || '' : '', r: (t.d.resp || []).map(person), s: t.d.star ? 1 : 0 });
+    if (!tagOk(cfg.atags, taskTagsOf(t.d), up ? taskTagsOf(up.d) : [], act ? actTags(act) : [], p ? projTagsOf(p) : [])) continue;
+    out.push({ t: t.d.title || 'Senza titolo', d, h: t.d.due.time || '', l: l.d.title || '', p: p ? p.d.title || '' : '', up: up ? up.d.title || '' : '', r: (t.d.resp || []).map(person), s: t.d.star ? 1 : 0, st: st === 'todo' ? '' : AST.find(([k]) => k === st)[1] });
   }
   return out.sort((a, b) => a.d.localeCompare(b.d) || (a.h || '99').localeCompare(b.h || '99') || a.t.localeCompare(b.t, 'it'));
 }
@@ -82,7 +106,7 @@ function dueData(cfg) {
 function snapshot() {
   const cfg = config();
   const pages = PAGES.filter(p => cfg.pages[p.id].on).map(p => ({ id: p.id, sec: cfg.pages[p.id].sec, data: p.build(cfg) }));
-  return JSON.stringify({ v: 1, days: cfg.days, theme: cfg.theme, pages });
+  return JSON.stringify({ v: 1, days: cfg.days, every: cfg.every, theme: cfg.theme, pages });
 }
 
 // ---------- invio della copia ----------
@@ -172,7 +196,8 @@ function paintOff(box) {
 function paintOn(box) {
   const b = conf(), i = D.info, c = config();
   const states = new Set(c.states || defaultStates());
-  const lists = store.all('list').sort(store.bySort);
+  const lists = store.all('list').sort(store.bySort), tags = tagOpts(c);
+  const tagRow = (attr, all, on) => all.length ? `<div class="bchks btags">${all.map(t => chk(`${attr}="${esc(t)}"`, on.includes(t), '#' + esc(t))).join('')}</div>` : '<p class="small muted">Nessun tag in uso.</p>';
   const url = new URL(i.url, location.href).href;
   box.innerHTML = `
     <div class="nbs-lab"><b>Indirizzo</b><small>Aprilo sul monitor e scrivi il PIN: resta collegato fino alla scadenza.</small></div>
@@ -187,12 +212,21 @@ function paintOn(box) {
     ${PAGES.map(p => `<div class="bpage">${chk(`data-page="${p.id}"`, c.pages[p.id].on, `<b>${esc(p.label)}</b><small>${esc(p.hint)}</small>`)}<div class="bsec"><input class="field-in bnum" type="number" min="3" max="3600" data-sec="${p.id}" value="${c.pages[p.id].sec}" aria-label="Secondi per ${esc(p.label)}"><span>secondi</span></div></div>`).join('')}
     <p class="small muted">I secondi valgono per una schermata. Se una pagina è più lunga scorre piano da sola e dura in proporzione: con 20 secondi, una pagina lunga due schermate e mezza resta 50 secondi.</p>
     <div class="bline"><span>Mostra le attività che scadono nei prossimi</span><input class="field-in bnum" type="number" min="0" max="90" data-c="days" value="${c.days}" aria-label="Giorni in anticipo"><span>giorni, oltre a quelle già scadute</span></div>
-    <h4>Progetti da mostrare</h4>
+    <div class="bline"><span>Il monitor aggiorna i dati ogni</span><input class="field-in bnum" type="number" min="5" max="3600" data-c="every" value="${c.every}" aria-label="Secondi tra un aggiornamento e l'altro"><span>secondi</span></div>
+    <h4>Stati dei progetti da mostrare</h4>
     <div class="bchks">${stateOpts().map(s => chk(`data-state="${esc(s)}"`, states.has(s), s ? esc(s) : 'Senza stato')).join('')}</div>
+    <h4>Stati delle attività da mostrare</h4>
+    <div class="bchks">${OPEN_ST.map(([k, l]) => chk(`data-act="${k}"`, c.acts.includes(k), l)).join('')}</div>
+    <p class="small muted">Vale in entrambe le pagine. «In corso» e «In attesa» si impostano nelle azioni di progetti e riunioni; le altre attività aperte sono «Da fare». Quelle completate non compaiono.</p>
+    <h4>Tag dei progetti</h4>
+    ${tagRow('data-ptag', tags.p, c.ptags)}
+    <h4>Tag delle attività</h4>
+    ${tagRow('data-atag', tags.a, c.atags)}
+    <p class="small muted">Senza tag spuntati si vede tutto. Con più tag ne basta uno. Un'attività vale anche con i tag del suo progetto.</p>
     <h4>Elenchi nella pagina «Attività in scadenza»</h4>
     <div class="bchks">${lists.map(l => chk(`data-list="${esc(l.id)}"`, !c.skipLists.includes(l.id), esc(l.d.title || 'Senza titolo'))).join('')}</div>
     <div class="bline"><b>Tema</b><select data-c="theme" aria-label="Tema della bacheca">${[['auto', 'Come il sito'], ['dark', 'Scuro'], ['light', 'Chiaro']].map(([v, l]) => `<option value="${v}" ${c.theme === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="small muted">Sul monitor si cambia anche con il pulsante sole/luna o il tasto T, solo per quello schermo.</span></div>
-    <p class="small muted">La bacheca si aggiorna mentre ZNoteKeeper è aperto e sbloccato su un tuo dispositivo: il sito non può leggere le note da solo. Ad app chiusa restano gli ultimi dati, ma «oggi», «domani» e «scaduta» si ricalcolano ogni giorno.</p>
+    <p class="small muted">Il monitor riceve dati nuovi solo mentre ZNoteKeeper è aperto e sbloccato su un tuo dispositivo: il sito non può leggere le note da solo. Ad app chiusa restano gli ultimi dati, ma «oggi», «domani» e «scaduta» si ricalcolano ogni giorno.</p>
     <div class="row-end"><button class="btn danger small" data-a="off">Spegni la bacheca</button><button class="btn primary" data-close>Fatto</button></div>`;
 }
 function paint() {
@@ -272,8 +306,15 @@ export async function openDialog(onDone) {
       page(ds.page, { on: t.checked });
     } else if (ds.sec) { t.value = num(t.value, config().pages[ds.sec].sec, 3, 3600); page(ds.sec, { sec: +t.value }); }
     else if (ds.c === 'days') { t.value = num(t.value, config().days, 0, 90); patchCfg(c => { c.days = +t.value; }); }
+    else if (ds.c === 'every') { t.value = num(t.value, config().every, 5, 3600); patchCfg(c => { c.every = +t.value; }); }
+    else if (ds.ptag !== undefined) patchCfg(c => { c.ptags = $$('[data-ptag]', el).filter(x => x.checked).map(x => x.dataset.ptag); });
+    else if (ds.atag !== undefined) patchCfg(c => { c.atags = $$('[data-atag]', el).filter(x => x.checked).map(x => x.dataset.atag); });
     else if (ds.c === 'theme') patchCfg(c => { c.theme = t.value; });
     else if (ds.state !== undefined) patchCfg(c => { c.states = $$('[data-state]', el).filter(x => x.checked).map(x => x.dataset.state); });
+    else if (ds.act) {
+      if (!$$('[data-act]', el).some(x => x.checked)) { t.checked = true; toast('Serve almeno uno stato delle attività.'); return; }
+      patchCfg(c => { c.acts = $$('[data-act]', el).filter(x => x.checked).map(x => x.dataset.act); });
+    }
     else if (ds.list) patchCfg(c => { c.skipLists = $$('[data-list]', el).filter(x => !x.checked).map(x => x.dataset.list); });
   });
 }

@@ -7,7 +7,7 @@ import { fromPin, openK, importK, openData, CODE_LEN } from '../js/boardkey.js';
 
 const CFG = JSON.parse(document.getElementById('znk-config').textContent);
 const root = $('#board');
-const POLL = 60000;
+const POLL = 30; // secondi tra un aggiornamento e l'altro, se le impostazioni non dicono altro
 installSprite();
 
 // ---------- memoria del monitor ----------
@@ -130,7 +130,7 @@ function projCard(p, days) {
 function dueRow(x) {
   const late = dayDiff(x.d) < 0, when = late ? dayLab(x) : x.h;
   const sub = [x.up, x.p || x.l].filter(Boolean).join(' › ');
-  return `<div class="wrow ${cls(x.d)}"><div class="wmain"><div class="tt">${x.s ? ic('star', 'sm') : ''}${mdInline(x.t)}</div><div class="sub">${esc(sub)}</div></div>
+  return `<div class="wrow ${cls(x.d)}"><div class="wmain"><div class="tt">${x.s ? ic('star', 'sm') : ''}${mdInline(x.t)}</div><div class="sub">${x.st ? `<b>${esc(x.st)}</b> · ` : ''}${esc(sub)}</div></div>
     <div class="wend">${when ? `<span class="wday ${cls(x.d)}">${esc(when)}</span>` : ''}${who(x.r)}</div></div>`;
 }
 // Scadenze raggruppate: tutte le scadute insieme (ogni riga dice da quando), poi un gruppo per giorno.
@@ -174,12 +174,13 @@ function stop() { if (!W) return; W.timers.forEach(clearInterval); W = null; }
 
 async function start(me) {
   stop();
-  const w = W = { me, ver: -1, snap: null, checked: null, offline: false, list: [], i: 0, page: '', el: 0, dur: 0, paused: false, day: isoDay(new Date()), timers: [] };
+  const w = W = { me, ver: -1, snap: null, checked: null, offline: false, list: [], i: 0, page: '', el: 0, dur: 0, paused: false, next: Infinity, day: isoDay(new Date()), timers: [] };
   root.innerHTML = '<div class="boot"><div class="logo">ZN</div><p>Carico la bacheca…</p></div>';
-  w.timers.push(setInterval(pull, POLL), setInterval(tick, 250));
+  w.timers.push(setInterval(() => { if (W === w && Date.now() >= w.next) pull(); }, 500), setInterval(tick, 250));
   await pull();
 }
 
+const every = w => Math.min(3600, Math.max(5, +(w.snap && w.snap.every) || POLL));
 async function pull() {
   const w = W;
   if (!w || w.pulling) return;
@@ -202,8 +203,8 @@ async function pull() {
     if (W !== w) return;
     if (e.status === 401) { await forget(); askPin(e.message); return; }
     w.offline = true;
-    if (!w.snap) wait('Bacheca non disponibile', `${e.message} Riprovo ogni minuto.`); else head();
-  } finally { w.pulling = false; }
+    if (!w.snap) wait('Bacheca non disponibile', `${e.message} Riprovo tra poco.`); else head();
+  } finally { w.pulling = false; w.next = Date.now() + every(w) * 1000; }
 }
 function wait(h, p) { root.innerHTML = `<div class="wempty full"><h2>${esc(h)}</h2><p>${esc(p)}</p></div>`; W.list = []; }
 

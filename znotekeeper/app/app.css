@@ -1121,6 +1121,7 @@ body.offline .app.desk .navscr.up{top:22px}
 .bdlg .bchk input{margin-top:4px;accent-color:var(--accent);flex:none}
 .bdlg .bchk small{display:block;color:var(--muted);font-size:12.5px}
 .bdlg .bchks{display:flex;flex-wrap:wrap;gap:8px 18px}
+.bdlg .btags{max-height:168px;overflow:auto}
 .bdlg .bpage{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
 .bdlg .bsec{display:flex;gap:8px;align-items:center;flex:none}
 .bdlg .bnote{display:flex;gap:10px;background:var(--surface-2);border-radius:12px;padding:12px;margin:12px 0}
