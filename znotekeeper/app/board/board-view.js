@@ -293,7 +293,7 @@ function tick() {
 }
 
 // ---------- comandi e schermo ----------
-const full = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); };
+const full = () => { if (document.fullscreenElement) document.exitFullscreen(); else { const r = document.documentElement; if (r.requestFullscreen) r.requestFullscreen().catch(() => {}); } };
 document.addEventListener('keydown', e => {
   if (!W || !W.list.length || e.ctrlKey || e.metaKey || e.altKey) return;
   const n = W.list.length;

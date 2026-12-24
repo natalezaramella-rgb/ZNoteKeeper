@@ -1,8 +1,11 @@
 /* Bacheca per monitor: 1rem = 16px a 1920×1080, in proporzione sugli altri schermi */
 html{font-size:min(calc(100vw / 120),calc(100vh / 67.5))}
+/* tablet: testo un po' più grande; in verticale due colonne di progetti e una di attività */
+@media (max-width:1400px){html{font-size:min(calc(100vw / 100),calc(100vh / 67.5))}}
+@media (max-aspect-ratio:1/1){html{font-size:min(calc(100vw / 76),calc(100vh / 95))}}
 body.wallboard{background:var(--bg);font-size:1.25rem;line-height:1.4;overflow:hidden}
 .wallboard.idle{cursor:none}
-#board{position:fixed;inset:0;display:flex;flex-direction:column}
+#board{position:fixed;inset:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .wallboard h1,.wallboard h2,.wallboard p{margin:0}
 .wallboard .none{color:var(--muted);font-weight:400}
 
@@ -96,3 +99,10 @@ footer.late .wsum{color:var(--danger)} footer.soon .wsum{color:var(--due)}
 .wkeys{display:grid;grid-template-columns:repeat(3,max(6.5rem,64px));gap:.7rem}
 .wkeys button{height:max(4.2rem,46px);border-radius:.9rem;background:var(--surface);border:1px solid var(--line);font-size:max(1.8rem,18px);font-weight:600}
 .wkeys button:hover{background:var(--surface-3)}
+
+@media (max-aspect-ratio:1/1){
+.wgrid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:calc((100% - 3rem) / 3)}
+.wtit{flex-direction:column;gap:.2rem}
+.wgrid.n2,.wgrid.n3{grid-template:none/minmax(0,1fr);grid-auto-rows:minmax(0,1fr)}
+.wrows{grid-template-columns:minmax(0,1fr)}
+}
