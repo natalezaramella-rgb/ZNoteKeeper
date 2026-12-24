@@ -8,6 +8,7 @@ import { fromPin, openK, importK, openData, CODE_LEN } from '../js/boardkey.js';
 const CFG = JSON.parse(document.getElementById('znk-config').textContent);
 const root = $('#board');
 const POLL = 30; // secondi tra un aggiornamento e l'altro, se le impostazioni non dicono altro
+const HOLD = 5 * 60 * 1000; // ferma da così tanto senza tocchi: la bacheca riparte da sola
 installSprite();
 
 // ---------- memoria del monitor ----------
@@ -222,9 +223,11 @@ function build() {
   if (!$('.wtop', root)) {
     w.html = '';
     root.innerHTML = `<div class="wtop"><div class="wtit"><h1></h1><span class="wnote"></span></div><div class="wright"><span class="wstat" role="status"></span><button type="button" class="wtheme"></button><div class="wclock"><b></b><span></span></div></div></div>
-      <main class="wmainarea" aria-live="off"></main><div class="wfoot"><div class="wdotsn"></div><div class="wbar"><i></i></div></div>`;
+      <main class="wmainarea" aria-live="off"></main><div class="wfoot"><div class="wdotsn"></div><div class="wbar"><i></i></div></div>
+      <div class="wctl"><button type="button" data-w="go">Riprendi</button><button type="button" data-w="next">Cambia</button></div>`;
   }
   applyTheme();
+  $('[data-w=next]', root).hidden = w.list.length < 2;
   const i = w.list.findIndex(x => x.id === w.page);
   show(Math.max(0, i), i >= 0);
 }
@@ -236,10 +239,14 @@ function show(i, keep = false) {
   w.at = Date.now();
   const m = $('.wmainarea', root);
   if (!keep || w.html !== x.html || !m.firstChild) {
+    const y = m.scrollTop;
+    m.style.setProperty('--end', '0px');
     m.innerHTML = x.html; w.html = x.html;
     m.classList.toggle('still', keep);
-    fit(m);
+    size(m);
+    m.scrollTop = keep ? y : 0; // da ferma, con dati nuovi, si resta dove si stava leggendo
   }
+  if (w.paused) spacer();
   measure();
   scroll();
   $('.wtit h1', root).textContent = x.title;
@@ -258,11 +265,49 @@ const elapsed = () => W.el + (W.paused ? 0 : (Date.now() - W.at) / 1000);
 function scroll() {
   const w = W, m = w && $('.wmainarea', root);
   if (!m || !w.dur) return;
+  if (w.paused) { m.classList.toggle('below', m.scrollTop < w.over - 2); return; } // qui scorre chi tocca
   const move = w.dur - w.sec, k = move > 0 ? Math.min(1, Math.max(0, (elapsed() - w.sec / 2) / move)) : 0;
   m.scrollTop = w.over * k;
   m.classList.toggle('below', w.over > 0 && k < 1);
 }
 (function frame() { if (W && W.over) scroll(); requestAnimationFrame(frame); })();
+// ---------- ferma e riprendi ----------
+/** Da ferma: spazio dopo il contenuto, così i pulsanti non coprono l'ultima riga. */
+function spacer() {
+  const m = $('.wmainarea', root), y = m.scrollTop;
+  m.style.setProperty('--end', '0px');
+  m.style.setProperty('--end', m.scrollHeight + 'px');
+  m.scrollTop = y;
+}
+/** Un tocco, la rotella o la barra spaziatrice fermano la pagina: da lì si scorre a mano. */
+function hold() {
+  const w = W;
+  if (!w || !w.list.length) return;
+  w.touched = Date.now();
+  if (w.paused) return;
+  w.el = elapsed(); w.at = Date.now(); w.paused = true;
+  root.classList.add('held');
+  spacer();
+  head();
+}
+/** Riparte dal punto in cui è stata lasciata. */
+function resume() {
+  const w = W, m = w && $('.wmainarea', root);
+  if (!m || !w.paused) return;
+  root.classList.remove('held');
+  measure();
+  if (w.over) w.el = w.sec / 2 + (w.dur - w.sec) * Math.min(1, m.scrollTop / w.over);
+  w.at = Date.now(); w.paused = false;
+  head();
+}
+const step = n => { const w = W; w.touched = Date.now(); show((w.i + n + w.list.length) % w.list.length); };
+/** Grandezza di schede e righe: meno cose ci sono, più sono grandi. Le attività crescono finché stanno nello schermo, su una colonna se sono poche. */
+function size(m) {
+  const g = m.querySelector('.wgrid'), set = k => m.style.setProperty('--k', k);
+  if (g) { const n = g.children.length; set(n === 1 ? 1.9 : n === 2 ? 1.6 : n <= 4 ? 1.4 : 1.2); }
+  else for (const [k, one] of [[2.5, 1], [2.2, 1], [1.9, 1], [1.7, 1], [1.5, 1], [1.5, 0], [1.4, 0]]) { set(k); m.classList.toggle('one', !!one); if (m.scrollHeight <= m.clientHeight + 1) break; }
+  fit(m);
+}
 /** Gli stati più lunghi della scheda sfumano in fondo invece di essere tagliati a metà riga. */
 function fit(m) { m.querySelectorAll('.wstate').forEach(s => s.classList.toggle('more', s.scrollHeight > s.clientHeight + 2)); }
 function head() {
@@ -274,7 +319,7 @@ function head() {
   const s = $('.wstat', root);
   const min = w.checked ? Math.floor((d - new Date(w.checked)) / 60000) : 0;
   const old = min < 60 ? '' : min < 1440 ? `Dati di ${Math.floor(min / 60)} h fa` : `Dati di ${plural(Math.floor(min / 1440), 'giorno', 'giorni')} fa`;
-  s.textContent = w.offline ? 'Senza connessione' : w.paused ? 'In pausa' : old;
+  s.textContent = w.offline ? 'Senza connessione' : w.paused ? 'Ferma' : old;
   s.className = `wstat ${w.offline ? 'bad' : ''}`;
 }
 function tick() {
@@ -284,9 +329,10 @@ function tick() {
   w.at = now;
   const day = isoDay(new Date());
   if (day !== w.day) { w.day = day; build(); }
+  if (w.paused && now - w.touched > HOLD) resume();
   if (!w.paused) w.el += dt;
   measure();
-  if (w.el >= w.dur) { if (w.list.length > 1 || w.over) show((w.i + 1) % w.list.length); else w.el = 0; }
+  if (!w.paused && w.el >= w.dur) { if (w.list.length > 1 || w.over) show((w.i + 1) % w.list.length); else w.el = 0; }
   const b = $('.wbar i', root);
   if (b) b.style.transform = `scaleX(${w.list.length > 1 || w.over ? Math.min(1, w.el / w.dur) : 0})`;
   if (Math.floor(now / 5000) !== w.sec5) { w.sec5 = Math.floor(now / 5000); head(); }
@@ -296,18 +342,22 @@ function tick() {
 const full = () => { if (document.fullscreenElement) document.exitFullscreen(); else { const r = document.documentElement; if (r.requestFullscreen) r.requestFullscreen().catch(() => {}); } };
 document.addEventListener('keydown', e => {
   if (!W || !W.list.length || e.ctrlKey || e.metaKey || e.altKey) return;
-  const n = W.list.length;
-  if (e.key === 'ArrowRight') show((W.i + 1) % n);
-  else if (e.key === 'ArrowLeft') show((W.i + n - 1) % n);
-  else if (e.key === ' ') { e.preventDefault(); W.el = elapsed(); W.at = Date.now(); W.paused = !W.paused; head(); }
+  if (e.key === 'ArrowRight') step(1);
+  else if (e.key === 'ArrowLeft') step(-1);
+  else if (e.key === ' ') { e.preventDefault(); if (W.paused) resume(); else hold(); }
   else if (e.key === 't' || e.key === 'T') flipTheme();
   else if (e.key === 'f' || e.key === 'F') full();
 });
-root.addEventListener('dblclick', e => { if (W && !e.target.closest('.wtheme')) full(); });
+root.addEventListener('dblclick', e => { if (W && !e.target.closest('button')) full(); });
+for (const ev of ['pointerdown', 'wheel', 'touchmove']) root.addEventListener(ev, e => { if (e.target.closest('.wmainarea')) hold(); }, { passive: true });
+root.addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (!b || !W) return; if (b.dataset.w === 'go') resume(); else step(1); b.blur(); });
 root.addEventListener('click', e => { const b = e.target.closest('.wtheme'); if (b) { flipTheme(); b.blur(); } });
 let idleT = null;
 document.addEventListener('mousemove', () => { document.body.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.toggle('idle', !!W), 3000); });
-window.addEventListener('resize', () => { const m = $('.wmainarea', root); if (m) fit(m); });
+const resize = () => { const m = W && $('.wmainarea', root); if (!m) return; const y = m.scrollTop; m.style.setProperty('--end', '0px'); size(m); m.scrollTop = y; if (W.paused) spacer(); };
+window.addEventListener('resize', resize);
+if (document.fonts) document.fonts.addEventListener('loadingdone', resize);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 window.addEventListener('online', () => pull());
 // Il monitor non va in sospensione mentre la bacheca è visibile (dove il browser lo permette).
 async function awake() { try { if (!document.hidden && navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) { /* */ } }
