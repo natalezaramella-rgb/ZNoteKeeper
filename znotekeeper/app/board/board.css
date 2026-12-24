@@ -101,6 +101,19 @@ footer.late .wsum{color:var(--danger)} footer.soon .wsum{color:var(--due)}
 .wpin h1{font-family:var(--f-display);font-size:2.6rem}
 .wcode{display:grid;gap:.4rem;color:var(--muted);font-size:max(1.2rem,14px)}
 .wcode input{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:.8rem;padding:.7rem 1rem;font:600 max(1.6rem,16px) var(--f-mono);letter-spacing:.15em;width:18rem;text-align:center}
+.wcode select{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:.8rem;padding:.7rem 1rem;font-size:max(1.6rem,16px);min-width:18rem;max-width:90vw}
+.wpinhere{min-height:44px;padding:.5rem 1.2rem;color:var(--muted);font-size:max(1.25rem,15px);text-decoration:underline}
+/* QR code */
+.wqr{margin:auto;display:flex;align-items:center;justify-content:center;gap:5rem;padding:2rem 3rem}
+.wqr .wtheme{position:absolute;top:1.75rem;right:2.5rem}
+.wqrc{flex:none;width:min(44rem,72vh);aspect-ratio:1;border-radius:1.5rem;background:#fff;overflow:hidden;opacity:.15} .wqrc.on{opacity:1}
+.wqrc canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+.wqrt{max-width:44rem;display:grid;gap:1.6rem;justify-items:start;font-size:2rem}
+.wqrt h1{font-family:var(--f-display);font-size:4rem;line-height:1.1}
+.wqrt ol{margin:0;padding-left:1.5em;display:grid;gap:.8rem}
+.wchk{font-family:var(--f-mono);letter-spacing:.12em;font-size:1.2em}
+.wold{color:var(--due)} .wqs{font-size:1.5rem;color:var(--muted)}
+.wqrt .wpinhere{padding-left:0}
 .wbox{position:relative}
 .wbox input{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0}
 .wdots{display:flex;gap:.7rem}
@@ -118,3 +131,4 @@ footer.late .wsum{color:var(--danger)} footer.soon .wsum{color:var(--due)}
 .wgrid.n2,.wgrid.n3{grid-template:none/minmax(0,1fr);grid-auto-rows:minmax(0,1fr)}
 .wrows{grid-template-columns:minmax(0,1fr)}
 }
+@media (max-aspect-ratio:1/1){.wqr{flex-direction:column;gap:3rem} .wqrc{width:min(40rem,80vw)}}

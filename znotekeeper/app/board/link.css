@@ -1,0 +1,17 @@
+/* Pagina del telefono che collega un monitor alla bacheca */
+body.blink{background:var(--bg);color:var(--ink);overflow:auto;height:auto;min-height:100%}
+.lk{max-width:30rem;margin:0 auto;padding:max(28px,env(safe-area-inset-top)) 20px max(28px,env(safe-area-inset-bottom));display:grid;gap:12px;font-size:17px;line-height:1.45}
+.lk h1{margin:0;font-family:var(--f-display);font-size:28px;line-height:1.15;outline:0;overflow-wrap:anywhere}
+.lk p{margin:0}
+.lk .chk{color:var(--muted)} .lk .chk b{font-family:var(--f-mono);font-size:1.15em;letter-spacing:.12em;color:var(--ink)}
+.lk .err{color:var(--danger);min-height:1.45em}
+.lk .ls{display:grid;gap:10px}
+.lk .ls button{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:64px;padding:12px 18px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);font-size:18px;text-align:left}
+.lk .ls b{overflow-wrap:anywhere;min-width:0} .lk .ls small{flex:none;color:var(--danger)}
+.lk label{font-weight:600;margin-top:6px} .lk label small{font-weight:400;color:var(--muted)}
+.lk input{width:100%;min-height:52px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font-size:18px}
+#lp{font-family:var(--f-mono);font-size:26px;letter-spacing:.25em;text-align:center}
+.lk .go{display:grid;place-items:center;min-height:54px;border-radius:14px;background:var(--accent);color:var(--accent-ink);font-size:18px;font-weight:700;text-decoration:none}
+.lk .go:disabled{opacity:.6}
+.lk .alt{min-height:48px;color:var(--ink);font-size:16px;text-decoration:underline}
+.lk :is(input,button,a):focus-visible{outline:3px solid var(--accent);outline-offset:2px}

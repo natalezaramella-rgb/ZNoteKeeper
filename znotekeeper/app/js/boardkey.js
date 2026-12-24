@@ -58,3 +58,40 @@ export const sealK = (wrap, bid, k) => seal(wrap, 'znk-board-k|' + bid, k);
 export const openK = (wrap, bid, box) => open(wrap, 'znk-board-k|' + bid, box);
 export const sealData = (key, bid, json) => seal(key, 'znk-board-data|' + bid, json);
 export const openData = async (key, bid, box) => JSON.parse(await open(key, 'znk-board-data|' + bid, box));
+
+// ---------- collegamento con il QR code (3.32.0) ----------
+// Il monitor crea una coppia di chiavi usa e getta (P-256). Nel QR ci sono il codice e l'impronta della chiave
+// pubblica, dopo il cancelletto: il telefono controlla che la chiave avuta dal sito sia proprio quella del monitor,
+// poi chiude K per quella chiave. Il sito trasporta solo dati che non può aprire.
+const EC = { name: 'ECDH', namedCurve: 'P-256' };
+const b64url = u => b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function pairKey(priv, pub, code, bid, use) {
+  const bits = await subtle.deriveBits({ name: 'ECDH', public: await subtle.importKey('raw', unb64(pub), EC, false, []) }, priv, 256);
+  const hk = await subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey']);
+  return subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: te.encode(`znk-board-pair|${code}|${bid}`) }, hk, { name: 'AES-GCM', length: 256 }, false, [use]);
+}
+const rawPub = async k => b64(new Uint8Array(await subtle.exportKey('raw', k)));
+const digest = async s => new Uint8Array(await subtle.digest('SHA-256', te.encode(s)));
+
+/** Coppia del monitor: { priv (non estraibile), pub (base64) } */
+export async function newPair() {
+  const k = await subtle.generateKey(EC, false, ['deriveBits']);
+  return { priv: k.privateKey, pub: await rawPub(k.publicKey) };
+}
+/** Quello che va nel QR dopo il cancelletto, e il controllo fatto dal telefono. */
+export const pairTag = async (code, pub) => `${code}.${b64url((await digest('znk-board-pub|' + pub)).slice(0, 18))}`;
+/** Quattro caratteri uguali sul monitor e sul telefono. */
+export async function checkCode(code, pub) {
+  const u = await digest(`znk-board-check|${code}|${pub}`);
+  return [...u.slice(0, 4)].map(x => ABC[x % ABC.length]).join('').toUpperCase();
+}
+/** Telefono: chiude K per il monitor. */
+export async function sealForMonitor(pub, code, bid, k) {
+  const me = await newPair();
+  return `${me.pub}|${await seal(await pairKey(me.priv, pub, code, bid, 'encrypt'), `znk-board-pair|${code}|${bid}`, k)}`;
+}
+/** Monitor: riapre K. */
+export async function openFromPhone(priv, code, bid, box) {
+  const [pub, ct] = String(box).split('|');
+  return open(await pairKey(priv, pub, code, bid, 'decrypt'), `znk-board-pair|${code}|${bid}`, ct);
+}
