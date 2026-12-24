@@ -202,6 +202,8 @@ function paintOn(box) {
   box.innerHTML = `
     <div class="nbs-lab"><b>Indirizzo</b><small>Aprilo sul monitor e scrivi il PIN: resta collegato fino alla scadenza.</small></div>
     <div class="nbs-row"><input class="field-in" readonly value="${esc(url)}" aria-label="Indirizzo della bacheca"><button class="btn ghost small" data-a="copy">${ic('copy', 'sm')}Copia</button><a class="btn ghost small" href="${esc(url)}" target="_blank" rel="noopener">Apri</a></div>
+    <form id="bSlug" class="nbs-row bslug"><label for="bName">Indirizzo breve</label><span class="muted">${esc(String(i.home || '').replace(/^https?:\/\//, ''))}</span><input class="field-in" id="bName" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(i.slug || '')}" placeholder="bacheca"><button class="btn ghost small">Salva</button></form>
+    <p class="small muted">Un nome facile da scrivere sul monitor. Chi lo indovina vede solo la richiesta del PIN, ma sbagliandolo apposta può far scattare l'attesa per i nuovi collegamenti. Lascialo vuoto per usare solo l'indirizzo con il codice, che vale comunque.</p>
     <h4>PIN</h4>
     <form id="bNew" class="nbs-row">${pinIn(D.show ? b.pin || '' : '')}
       <button type="button" class="ib" data-a="show" aria-label="${D.show ? 'Nascondi il PIN' : 'Mostra il PIN'}">${ic(D.show ? 'eyeoff' : 'eye')}</button><button type="button" class="btn ghost small" data-a="gen">Genera</button><button class="btn ghost small">Cambia PIN</button></form>
@@ -267,6 +269,13 @@ export async function openDialog(onDone) {
     if (!store.canWrite()) return;
     const btn = $('button:not([type=button])', e.target);
     fail('');
+    if (e.target.id === 'bSlug') {
+      const inp = $('#bName', el);
+      const slug = inp.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      inp.value = slug;
+      busy(btn, async () => { const info = await api('POST', 'board/slug', { slug }); if (!D) return; D.info = info; paint(); toast(slug ? 'Indirizzo breve salvato.' : 'Indirizzo breve tolto.'); });
+      return;
+    }
     const pin = readPin();
     const days = pin && readDays();
     if (!pin || !days) return;

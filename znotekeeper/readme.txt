@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.29.0
+Stable tag: 3.30.0
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -196,6 +196,7 @@ Dal menu ⋯ di un diario: «Condividi con un link…». Chi ha il link apre il 
 
 Dalla 3.29.0, da Impostazioni › Bacheca: una pagina per un monitor full HD (/znotekeeper/bacheca/<codice>) che si apre con un PIN di 8 cifre, senza utente e password.
 * Pagine a rotazione, ognuna con i suoi secondi: Progetti (responsabile, ultimo stato, attività in scadenza) e Attività in scadenza (scadute, di oggi e dei prossimi N giorni, raggruppate per giorno). I secondi valgono per una schermata: una pagina più lunga scorre da sola e dura in proporzione. Si scelgono gli stati dei progetti e delle attività, i tag e ogni quanti secondi il monitor aggiorna i dati. Sul monitor: frecce per cambiare pagina, spazio per fermare, F per lo schermo intero, T per il tema chiaro o scuro (solo su quel monitor; il tema predefinito è in Impostazioni).
+* Dalla 3.30.0 si può scegliere un indirizzo breve (per esempio /bacheca) se il sito non lo usa già; serve comunque il PIN e l'indirizzo con il codice continua a valere.
 * Il PIN scade dopo i giorni scelti (1-3650). Alla scadenza, al cambio del PIN o spegnendo la bacheca i monitor si scollegano.
 * Il PIN non apre lo spazio dell'utente: apre solo una copia dei dati mostrati, cifrata nel browser del proprietario. La chiave della copia è chiusa con il PIN e con la chiave del sito (salt di wp-config.php). Dopo 5 PIN sbagliati si aspetta 15 minuti, poi un'ora, poi sei.
 * Limite: chi ha sia il database sia wp-config.php può provare tutti i PIN e leggere la copia (non il resto delle note).

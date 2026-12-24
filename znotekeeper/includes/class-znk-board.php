@@ -14,6 +14,8 @@ if (!defined('ABSPATH')) {
  * - Il PIN non arriva mai al sito: arriva un valore ricavato dal PIN, di cui si conserva l'impronta.
  * - Tentativi limitati per bacheca, con attese crescenti. Il monitor riconosciuto riceve un gettone
  *   che smette di valere quando il PIN scade, viene cambiato o la bacheca viene spenta.
+ * - Indirizzo breve (3.30.0): un nome scelto dal proprietario, per esempio /bacheca. Porta alla stessa
+ *   pagina e serve comunque il PIN; resta anche spegnendo e riaccendendo la bacheca.
  */
 class ZNK_Board
 {
@@ -22,6 +24,8 @@ class ZNK_Board
     const MAX_DAYS = 3650;
     const TRIES = 5; // errori prima di ogni attesa
     const CODE = '[a-z2-9]{8}';
+    const SLUG = '[a-z0-9][a-z0-9-]{1,38}[a-z0-9]';
+    const SLUGS = 'znk_board_slugs'; // opzione: nome breve => id utente
 
     private static function t($n)
     {
@@ -35,6 +39,7 @@ class ZNK_Board
         }
         add_action('rest_api_init', [__CLASS__, 'routes']);
         add_action('init', [__CLASS__, 'add_rewrites']);
+        add_action('parse_request', [__CLASS__, 'short_request']);
         add_action('template_redirect', [__CLASS__, 'dispatch'], 0);
         add_action('znk_daily', [__CLASS__, 'clean']);
     }
@@ -81,9 +86,16 @@ class ZNK_Board
         $wpdb->query('DROP TABLE IF EXISTS ' . self::t('board_sessions'));
         $wpdb->query('DROP TABLE IF EXISTS ' . self::t('boards'));
         delete_option('znk_board_db');
+        delete_option(self::SLUGS);
     }
 
     public static function delete_user($uid)
+    {
+        self::turn_off($uid);
+        self::save_slug((int) $uid, '');
+    }
+
+    private static function turn_off($uid)
     {
         $b = self::of_user((int) $uid);
         if ($b) {
@@ -125,6 +137,73 @@ class ZNK_Board
             return home_url('/znotekeeper/bacheca/' . $bid);
         }
         return add_query_arg($bid !== '' ? ['znk' => 'board', 'znkb' => $bid] : ['znk' => 'board'], home_url('/'));
+    }
+
+    // ---------- indirizzo breve ----------
+
+    private static function slugs()
+    {
+        $m = get_option(self::SLUGS, []);
+        return is_array($m) ? $m : [];
+    }
+
+    private static function slug_of($uid)
+    {
+        $k = array_search((int) $uid, self::slugs(), true);
+        return $k === false ? '' : (string) $k;
+    }
+
+    private static function save_slug($uid, $slug)
+    {
+        $old = self::slugs();
+        $m = array_filter($old, function ($u) use ($uid) {
+            return $u !== $uid;
+        });
+        if ($slug !== '') {
+            $m[$slug] = $uid;
+        }
+        if ($m !== $old) {
+            update_option(self::SLUGS, $m, true);
+        }
+    }
+
+    /** /nome → pagina della bacheca. Una pagina vera del sito con lo stesso nome vince sempre. */
+    public static function short_request($wp)
+    {
+        $slug = strtolower(trim((string) $wp->request, '/'));
+        $m = self::slugs();
+        if ($slug === '' || !isset($m[$slug]) || !empty($wp->query_vars['znk'])) {
+            return;
+        }
+        $page = get_page_by_path($slug, OBJECT, ['page', 'post']);
+        $b = $page && $page->post_status === 'publish' ? null : self::of_user((int) $m[$slug]);
+        if ($b) {
+            $wp->query_vars = ['znk' => 'board', 'znkb' => $b->bid];
+        }
+    }
+
+    /** Il nome è già usato dal sito (pagine, cartelle, indirizzi di altri plugin)? */
+    private static function slug_taken($slug)
+    {
+        global $wpdb, $wp_rewrite;
+        if (preg_match('/^(wp-.*|wp|admin|login|feed|rss|rss2|atom|rdf|embed|page|comments|search|author|category|tag|index|sitemap|robots|favicon|znotekeeper)$/', $slug)) {
+            return true;
+        }
+        if (file_exists(ABSPATH . $slug)) {
+            return true;
+        }
+        if ($wpdb->get_var($wpdb->prepare("SELECT ID FROM {$wpdb->posts} WHERE post_name = %s AND post_status NOT IN ('trash', 'auto-draft', 'inherit') LIMIT 1", $slug))) {
+            return true;
+        }
+        foreach (array_keys((array) $wp_rewrite->wp_rewrite_rules()) as $rule) {
+            if (preg_match('/^\^?' . preg_quote($slug, '/') . '(?![a-z0-9-])/', $rule)) {
+                return true;
+            }
+        }
+        // Rinvii e indirizzi gestiti in altro modo: se oggi il sito risponde qualcosa, il nome è occupato.
+        $r = wp_remote_get(home_url('/' . $slug), ['timeout' => 6, 'redirection' => 0]);
+        $code = is_wp_error($r) ? 0 : (int) wp_remote_retrieve_response_code($r);
+        return $code >= 200 && $code < 400;
     }
 
     public static function dispatch()
@@ -199,6 +278,7 @@ class ZNK_Board
             ['/board', 'DELETE', 'o_delete'],
             ['/board/days', 'POST', 'o_days'],
             ['/board/kick', 'POST', 'o_kick'],
+            ['/board/slug', 'POST', 'o_slug'],
             ['/board/data', 'POST', 'o_data'],
         ];
         foreach ($own as $r) {
@@ -301,11 +381,15 @@ class ZNK_Board
         if (!$b) {
             return ['on' => false, 'url' => self::page_url()];
         }
+        $slug = self::slug_of($b->user_id);
         $s = $wpdb->get_row($wpdb->prepare('SELECT COUNT(*) AS n, MAX(last_seen) AS seen FROM ' . self::t('board_sessions') . ' WHERE bid = %s', $b->bid));
         return [
             'on' => true,
             'bid' => $b->bid,
-            'url' => self::page_url($b->bid),
+            'url' => $slug !== '' && ZNK_App::pretty() ? home_url('/' . $slug) : self::page_url($b->bid),
+            'long' => self::page_url($b->bid),
+            'slug' => $slug,
+            'home' => home_url('/'),
             'days' => (int) $b->days,
             'exp_at' => $b->exp_at . 'Z',
             'expired' => self::expired($b),
@@ -384,6 +468,30 @@ class ZNK_Board
         return self::info(self::of_user($uid));
     }
 
+    /** Sceglie o toglie (nome vuoto) l'indirizzo breve. L'indirizzo con il codice continua a valere. */
+    public static function o_slug($p, $uid)
+    {
+        $b = self::of_user($uid);
+        if (!$b) {
+            return self::err('znk_not_found', 'La bacheca è spenta.', 404);
+        }
+        $slug = $p['slug'] ?? '';
+        if ($slug !== '') {
+            if (!ZNK_App::pretty()) {
+                return self::err('znk_bad', 'Per un indirizzo breve servono i permalink di WordPress attivi.');
+            }
+            if (!is_string($slug) || !preg_match('/^' . self::SLUG . '$/', $slug)) {
+                return self::err('znk_bad', 'Usa da 3 a 40 caratteri: lettere minuscole, cifre e trattini.');
+            }
+            $m = self::slugs();
+            if ((int) ($m[$slug] ?? 0) !== $uid && (isset($m[$slug]) || self::slug_taken($slug))) {
+                return self::err('znk_slug_taken', 'Questo indirizzo è già usato dal sito: scegline un altro.', 409);
+            }
+        }
+        self::save_slug($uid, $slug);
+        return self::info($b);
+    }
+
     public static function o_kick($p, $uid)
     {
         global $wpdb;
@@ -396,7 +504,7 @@ class ZNK_Board
 
     public static function o_delete($p, $uid)
     {
-        self::delete_user($uid);
+        self::turn_off($uid);
         return self::info(null);
     }
 
