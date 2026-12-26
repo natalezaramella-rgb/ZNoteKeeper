@@ -1109,6 +1109,15 @@ body.offline .app.desk .navscr.up{top:22px}
 .psth summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px}
 .psth summary span{color:var(--muted)}
 .psth .pnsnip{margin:8px 0 4px}
+/* sezione «Bacheche»: su PC elenco a sinistra e bacheca a destra */
+.bsection{padding:4px 16px 24px}
+.bsection .bside .btn{margin-top:8px}
+.app.desk .bsection{display:grid;grid-template-columns:300px minmax(0,1fr);gap:32px;padding:4px 24px 32px}
+.app.desk .bsection .bside{position:sticky;top:0;align-self:start}
+.app.desk .bsection .bside[hidden]{display:none} .app.desk .bsection .bside[hidden]+.bbody{grid-column:1/-1}
+.bsection .bitem[aria-current=true]{border-color:var(--accent);background:var(--surface-2)}
+.bsection .bbody>h4:first-child,.bsection .bside>h4:first-child,.bsection .bcols>div>h4:first-child{margin-top:8px}
+@media (min-width:1240px){.app.desk .bcols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px}}
 /* finestra «Condividi con un link» nell'app */
 .bdlg .bgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media (max-width:560px){.bdlg .bgrid{grid-template-columns:1fr}}

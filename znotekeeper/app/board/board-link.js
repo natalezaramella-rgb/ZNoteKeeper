@@ -29,7 +29,7 @@ const checkBox = () => `<p class="chk">Sul monitor deve esserci <b>${esc(P.check
 
 function list(err = '') {
   const l = P.boards;
-  if (!l.length) { msg('Nessuna bacheca in elenco', 'In ZNoteKeeper, Impostazioni › Bacheche, spunta «Mostra nell\'elenco del telefono».', `<a class="go" href="${esc(CFG.app)}">Apri ZNoteKeeper</a>`); return; }
+  if (!l.length) { msg('Nessuna bacheca in elenco', 'In ZNoteKeeper, nella sezione Bacheche, spunta «Mostra nell\'elenco del telefono».', `<a class="go" href="${esc(CFG.app)}">Apri ZNoteKeeper</a>`); return; }
   root.innerHTML = `<main class="lk"><h1 tabindex="-1">Quale bacheca?</h1>${checkBox()}<p class="err" role="alert">${esc(err)}</p>
     <div class="ls">${l.map((b, i) => `<button type="button" data-i="${i}"><b>${esc(b.name)}</b>${b.expired ? '<small>PIN scaduto</small>' : ''}</button>`).join('')}</div></main>`;
   $('.ls').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) pick(l[+b.dataset.i]); });
@@ -37,7 +37,7 @@ function list(err = '') {
 }
 function pick(b) {
   if (b.expired) {
-    msg('PIN scaduto', `Il PIN di «${b.name}» va rinnovato in ZNoteKeeper, Impostazioni › Bacheche. Poi inquadra di nuovo il QR code.`, `<a class="go" href="${esc(CFG.app)}">Apri ZNoteKeeper</a><button type="button" class="alt">Scegli un'altra bacheca</button>`);
+    msg('PIN scaduto', `Il PIN di «${b.name}» va rinnovato in ZNoteKeeper, sezione Bacheche. Poi inquadra di nuovo il QR code.`, `<a class="go" href="${esc(CFG.app)}">Apri ZNoteKeeper</a><button type="button" class="alt">Scegli un'altra bacheca</button>`);
     $('.alt').addEventListener('click', () => list());
     return;
   }

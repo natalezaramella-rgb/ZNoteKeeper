@@ -161,7 +161,7 @@ const LANE_COLORS = [
   ['', 'Nessuno'], ['#E5534B', 'Rosso'], ['#E8912D', 'Arancione'], ['#D9B42A', 'Giallo'], ['#3FA46A', 'Verde'],
   ['#2AA198', 'Verde acqua'], ['#3B82F6', 'Blu'], ['#8B5CF6', 'Viola'], ['#E05BA6', 'Rosa'], ['#8A949E', 'Grigio'],
 ];
-const laneColor = l => { const c = l && l.d && l.d.color; return LANE_COLORS.some(([x]) => x && x === c) ? c : ''; };
+export const laneColor = l => { const c = l && l.d && l.d.color; return LANE_COLORS.some(([x]) => x && x === c) ? c : ''; };
 async function pickLaneColor(id) {
   const l = store.get(id);
   if (!l) return;
