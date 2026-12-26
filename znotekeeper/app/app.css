@@ -1142,3 +1142,27 @@ body.offline .app.desk .navscr.up{top:22px}
 .nbs-row .field-in{flex:1;min-width:0;font-size:13px;min-height:40px;padding:8px 10px}
 .nbs-sw{margin:12px 0}
 .nbs-prog{color:var(--accent);min-height:1em;margin:0}
+/* ---------- Appuntamenti dei calendari collegati (3.33.0) ---------- */
+.appt[role=button]{display:grid;grid-template-columns:28px 44px 1fr;align-items:start;padding:6px 12px 6px 0;border-radius:12px;cursor:pointer}
+.appt[role=button] .apic{grid-column:2;width:44px;height:44px;display:grid;place-items:center;color:var(--accent)}
+.appt[role=button] .apic .i{width:20px;height:20px}
+.appt[role=button]:hover{background:var(--surface-2)}
+.appt[role=button] .body{min-width:0;padding:10px 0 6px}
+.appt[role=button] .t{font-weight:600;overflow-wrap:anywhere}
+.appt.done{opacity:.6}
+.app.desk .appt[role=button]{grid-template-columns:28px 40px 1fr}
+.app.desk .appt[role=button] .apic{width:40px}
+.tcal-t.appt{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.tcal-t.appt .i{color:var(--accent)}
+.apdet .frow{align-items:flex-start}
+.apdet .frow .grow,.apdesc{overflow-wrap:anywhere}
+.apdesc{white-space:pre-wrap;max-height:40vh;overflow:auto;margin:10px 0;padding:12px;border-radius:12px;background:var(--surface-2);font-size:14px}
+.apdet a{color:var(--accent);text-decoration:underline}
+.apform{display:flex;flex-direction:column;gap:10px}
+.apform .flab{margin:4px 0 -4px}
+.apall{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer}
+.apall input{width:18px;height:18px;accent-color:var(--accent)}
+.apwhen{display:grid;grid-template-columns:auto minmax(0,1.4fr) minmax(0,1fr);gap:8px 10px;align-items:center}
+.apform.allday .apwhen{grid-template-columns:auto minmax(0,1fr)}
+.apform.allday [type=time]{display:none}
+.apform .hint,.bdlg .hint{color:var(--muted);font-size:12.5px;margin:6px 0}

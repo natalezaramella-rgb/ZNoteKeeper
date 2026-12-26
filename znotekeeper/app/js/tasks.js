@@ -13,6 +13,7 @@ import { uuid } from './crypto.js';
 import { attsHTML, attClick, bindDropZone } from './attach.js';
 import { tc, pickTagColor, manageTagColors } from './tagcolor.js';
 import { allTagCounts } from './tags.js';
+import * as cals from './calfeeds.js';
 import { personInput, respChips, colorOf as pColor, ini as pIni } from './pick.js';
 
 const title = it => (it && it.d && it.d.title) || 'Senza titolo';
@@ -89,6 +90,13 @@ function ownMatch(t) {
   }
   return true;
 }
+/** 3.33.0: appuntamenti dei calendari collegati a un elenco. Non hanno tag né stella; contano testo e «In scadenza». */
+function apptMatch(o) {
+  if (F.tag || F.star || (F.due && !cals.dueSoon(o))) return false;
+  const terms = norm(F.q).split(/\s+/).filter(Boolean), h = terms.length ? norm(cals.hay(o)) : '';
+  return terms.every(x => h.includes(x));
+}
+const laneAppts = id => cals.visible(id).filter(apptMatch);
 const matches = t => !filtering() || ownMatch(t) || subs(t.id).some(ownMatch);
 /** Tag delle attività ancora da fare, con quante ne hanno ciascuno. */
 export function taskTagCounts({ all = false } = {}) {
@@ -113,6 +121,7 @@ function dueCounts() {
     n++;
     if (dayDiff(t.d.due.date) < 0) late++;
   }
+  for (const l of cals.feedLists()) n += cals.visible(l).filter(cals.dueSoon).length;
   return { n, late };
 }
 function setFilter(patch) { Object.assign(F, patch); app.render(); }
@@ -125,6 +134,7 @@ function taskRow(t, opts = {}) {
   const sub = isSub(t);
   const chips = [
     dueChip(d),
+    sub ? '' : cals.taskChip(t.id),
     d.repeat && d.repeat.every && d.repeat.every !== 'none' ? `<span class="chip">${ic('repeat')}${esc(REPEAT[d.repeat.every])}</span>` : '',
     byClaude(t) && !sub ? `<span class="chip claude" title="Creata da Claude">${ic('sparkle')}Claude</span>` : '',
     !sub && kids.length ? `<span class="chip">${ic('sub')}${doneKids}/${kids.length}</span>` : '',
@@ -190,6 +200,8 @@ function sideHTML() {
     ${ls.length ? '' : '<p class="muted" style="padding:4px 12px;font-size:13px">Ancora nessun elenco.</p>'}
     <button class="tnav add needs-net" data-a="new-list">${ic('plus')}Crea nuovo elenco</button>
     <button class="tnav" data-a="cal" aria-current="${view === 'cal'}">${ic('cal')}Calendario</button>
+    ${cals.writable().length ? `<button class="tnav needs-net" data-a="ap-new">${ic('plus')}Nuovo appuntamento</button>` : ''}
+    <button class="tnav" data-a="calfeeds" title="Calendari Google e Microsoft dentro gli elenchi">${ic('link')}Calendari collegati${cals.feeds().length ? `<span class="cnt">${cals.feeds().length}</span>` : ''}</button>
     <div class="tsec">Tag${tags.length ? `<button class="linkbtn tcbtn needs-net" data-a="tagcolors">Colori</button>` : ''}</div>
     <div class="ttags">${tags.length ? tags.map(([x, n]) => `<button class="chip tag ${x === F.tag ? 'on' : ''}" data-a="tag" data-tag="${esc(x)}" aria-pressed="${x === F.tag}"${tc(x)}>#${esc(x)} <span class="n">${n}</span></button>`).join('') : '<p class="muted" style="font-size:13px;margin:0">Aggiungi un tag a un\'attività (nel dettaglio, oppure scrivendo #parola nel titolo) per ritrovarla qui da qualsiasi elenco.</p>'}</div>
   </div>`;
@@ -199,6 +211,9 @@ async function sideAction(b) {
     case 'add': quickAdd(); return true;
     case 'all': view = 'board'; try { localStorage.setItem('znk-tview', 'board'); } catch (e) { /* */ } setFilter({ tag: null, star: false, due: false, q: '' }); return true;
     case 'cal': setView('cal'); return true;
+    case 'calfeeds': cals.openDialog(); return true;
+    case 'ap-new': cals.apptForm({ list: b.dataset.id || null }); return true;
+    case 'appt': { const o = cals.byKey(b.dataset.id) || calAppts.get(b.dataset.id); if (o) cals.openAppt(o); return true; }
     case 'f-star': setFilter({ star: !F.star }); return true;
     case 'f-due':
       // Si apre sempre nelle colonne: nel calendario le scadute dei mesi passati non si vedrebbero.
@@ -244,6 +259,18 @@ function listsSheet() {
 }
 
 // ---------- schermata a colonne ----------
+/** Righe della colonna: con le date in ordine gli appuntamenti si mescolano alle attività, altrimenti stanno in cima. */
+function mixRows(top, appts, byDate, row) {
+  const day = t => { const d = [t, ...(F.due ? subs(t.id).filter(dueSoon) : [])].map(x => x.d.due).filter(x => x && x.date).map(x => x.date + ' ' + (x.time || '')).sort()[0]; return d || '9999'; };
+  const out = [];
+  let i = 0;
+  for (const t of byDate ? top : []) {
+    while (i < appts.length && isoDay(appts[i].start) + ' ' + cals.timeOf(appts[i]) < day(t)) out.push(cals.rowHTML(appts[i++]));
+    out.push(row(t));
+  }
+  while (i < appts.length) out.push(cals.rowHTML(appts[i++]));
+  return out.join('') + (byDate ? '' : top.map(row).join(''));
+}
 let D = null;              // trascinamento in corso
 let pendingRender = false; // aggiornamenti arrivati durante il trascinamento
 let addOpen = null;        // colonna con il campo «Aggiungi» aperto
@@ -281,6 +308,7 @@ function laneData(l, nofilter = false) {
 }
 function laneHTML(l, hidden) {
   const { mode, top, done } = laneData(l);
+  const appts = laneAppts(l.id);
   const drag = !S.offline && !F.due;
   const rowWithSubs = t => taskRow(t, { drag }) + subs(t.id).map(s => taskRow(s)).join('');
   const open = doneOpen.has(l.id);
@@ -292,14 +320,14 @@ function laneHTML(l, hidden) {
       <span class="handle lane-grab" data-a="lane-drag" aria-label="Trascina per spostare l'elenco" title="Trascina per spostare l'elenco">${ic('drag')}</span>
       <h3>${esc(title(l))}</h3>
       ${hidden ? '<span class="chip" title="Elenco nascosto: compare perché corrisponde al filtro">nascosto</span>' : ''}
-      <span class="cnt">${top.length || ''}</span>
+      <span class="cnt">${top.length + appts.length || ''}</span>
       <button class="ib needs-net" data-a="list-menu" data-id="${l.id}" aria-label="Azioni elenco">${ic('more')}</button>
     </header>
     <div class="lane-add needs-net">${openTop ? addRow('top')
       : `<button class="linkbtn" data-a="lane-add" data-id="${l.id}" title="Aggiunge in cima">${ic('plus', 'sm')}Aggiungi un'attività</button>`}</div>
     ${SORTS[mode].bar && !F.due ? `<div class="sortbar">${ic('sliders', 'sm')}${SORTS[mode].bar}</div>` : ''}
     <div class="lane-body" data-lanebody="${l.id}">
-      ${top.length ? top.map(rowWithSubs).join('') : `<div class="lane-empty">${filtering() ? 'Nessuna attività da fare corrisponde.' : 'Nessuna attività da fare.'}</div>`}
+      ${top.length || appts.length ? mixRows(top, appts, F.due || mode === 'date', rowWithSubs) : `<div class="lane-empty">${filtering() ? 'Nessuna attività da fare corrisponde.' : 'Nessuna attività da fare.'}</div>`}
       <div class="lane-add end needs-net">${openEnd ? addRow('end') : `<button class="linkbtn" data-a="lane-add-end" data-id="${l.id}" title="Aggiunge in fondo">${ic('plus', 'sm')}Aggiungi attività</button>`}</div>
       ${done.length ? `<button class="donehead" data-a="toggle-done" data-id="${l.id}" aria-expanded="${open}">Completate (${done.length})${ic('chev')}</button>${open ? done.map(t => taskRow(t)).join('') : ''}` : ''}
     </div>
@@ -338,11 +366,11 @@ export function renderBoard(el) {
   const hid = hiddenSet();
   const f = filtering();
   const ls = lists();
-  const lanes = f ? ls.filter(l => { const { top, done } = laneData(l); return top.length || done.length; }) : ls.filter(l => !hid.has(l.id));
+  const lanes = f ? ls.filter(l => { const { top, done } = laneData(l); return top.length || done.length || laneAppts(l.id).length; }) : ls.filter(l => !hid.has(l.id));
   el.classList.toggle('find-open', findOpen || f);
   const fi = $('#tFind', el);
   if (document.activeElement !== fi && fi.value !== F.q) fi.value = F.q;
-  const n = f ? lanes.reduce((s, l) => s + laneData(l).top.length, 0) : 0;
+  const n = f ? lanes.reduce((s, l) => s + laneData(l).top.length + laneAppts(l.id).length, 0) : 0;
   $('.tactive', el).innerHTML = (F.star ? `<button class="chip on" data-a="f-star">${ic('star')}Speciali ${ic('close')}</button>` : '')
     + (F.due ? `<button class="chip on" data-a="f-due" title="Scadute, di oggi e di domani">${ic('clock')}In scadenza ${ic('close')}</button>` : '')
     + (F.tag ? `<button class="chip tag on" data-a="tag" data-tag="${esc(F.tag)}"${tc(F.tag)}>#${esc(F.tag)} ${ic('close')}</button><button class="linkbtn" data-tagall="${esc(F.tag)}" title="Pagine, attività, progetti e riunioni con #${esc(F.tag)}">Vedi ovunque</button>` : '')
@@ -444,6 +472,7 @@ function bindBoard(el) {
   fi.addEventListener('input', apply);
   fi.addEventListener('keydown', e => { if (e.key === 'Escape' && fi.value) { e.stopPropagation(); fi.value = ''; F.q = ''; app.render(); } });
   el.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.appt[role=button]')) { e.preventDefault(); e.target.click(); return; }
     const inp = e.target.closest('[data-lane-in]');
     if (!inp) return;
     if (e.key === 'Enter') { e.preventDefault(); addInLane(inp.dataset.laneIn, inp.value, inp.dataset.pos); inp.value = ''; }
@@ -476,6 +505,7 @@ function bindBoard(el) {
 let view = (() => { try { return localStorage.getItem('znk-tview') === 'cal' ? 'cal' : 'board'; } catch (e) { return 'board'; } })();
 let calMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
 let calDone = false;
+let calAppts = new Map(); // appuntamenti disegnati nel mese, per aprirli
 function setView(v) {
   view = v;
   try { localStorage.setItem('znk-tview', v); } catch (e) { /* */ }
@@ -510,8 +540,18 @@ function calHTML() {
   const end = new Date(last); end.setDate(last.getDate() + (6 - ((last.getDay() + 6) % 7)));
   const today = isoDay(new Date());
   const byDay = datedByDay(isoDay(start), isoDay(end));
+  // Appuntamenti dei calendari collegati, in ogni giorno che toccano.
+  const apDay = new Map(), hid = hiddenSet(), stop = new Date(end); stop.setDate(stop.getDate() + 1);
+  calAppts = new Map();
+  for (const o of cals.between(start, stop)) {
+    if (filtering() ? !apptMatch(o) : hid.has(cals.listOfAppt(o))) continue;
+    calAppts.set(o.key, o);
+    for (const d of cals.daysOf(o)) { if (!apDay.has(d)) apDay.set(d, []); apDay.get(d).push(o); }
+  }
+  for (const d of apDay.keys()) if (d >= isoDay(start) && d <= isoDay(end) && !byDay.has(d)) byDay.set(d, []);
+  const apChip = o => `<button class="tcal-t appt ${cals.phase(o)}" data-a="appt" data-id="${esc(o.key)}" title="${esc(o.title)} · ${esc(cals.whenText(o))}">${ic('cal', 'sm')}${o.all ? '' : `<b>${cals.timeOf(o)}</b> `}<span style="flex:0 1 auto;overflow:hidden;text-overflow:ellipsis">${esc(o.title)}</span></button>`;
   const inMonth = [...byDay.entries()].filter(([d]) => d.slice(0, 7) === isoDay(first).slice(0, 7));
-  const n = inMonth.reduce((s, [, a]) => s + a.length, 0);
+  const n = inMonth.reduce((s, [d, a]) => s + a.length + (apDay.get(d) || []).length, 0);
   const chip = t => `<button class="tcal-t ${t.completed ? 'done' : ''} ${!t.completed && t.d.due.date < today ? 'late' : ''} ${isSub(t) ? 'sub' : ''} ${app.desk && t.id === app.R.task ? 'sel' : ''}" data-a="open" data-id="${t.id}" ${app.desk && !S.offline ? 'draggable="true"' : ''} title="${esc(title(t))} · ${esc(title(listOf(t)))}">${t.d.due.time ? `<b>${esc(t.d.due.time)}</b> ` : ''}${t.d.star ? ic('star', 'sm') : ''}${esc(title(t))}</button>`;
   const head = `<div class="tcal-h">
       <button class="ib" data-a="cal-prev" aria-label="Mese precedente">${ic('back')}</button>
@@ -526,7 +566,7 @@ function calHTML() {
   if (!app.desk) {
     // Telefono: agenda del mese, solo i giorni con attività.
     const days = inMonth.sort((a, b) => a[0].localeCompare(b[0]));
-    return `<div class="tcal phone">${head}<div class="tcal-agenda">${days.length ? days.map(([d, ts]) => `<div class="tcal-ad ${d === today ? 'today' : ''}"><div class="tcal-adh">${esc(fmtDay(d, true))}<button class="ib needs-net" data-a="cal-add" data-day="${d}" aria-label="Nuova attività per questo giorno">${ic('plus', 'sm')}</button></div>${ts.map(t => taskRow(t)).join('')}</div>`).join('') : '<div class="empty"><b>Niente in programma</b>Dai una data a un\'attività per vederla qui.</div>'}</div></div>`;
+    return `<div class="tcal phone">${head}<div class="tcal-agenda">${days.length ? days.map(([d, ts]) => `<div class="tcal-ad ${d === today ? 'today' : ''}"><div class="tcal-adh">${esc(fmtDay(d, true))}<button class="ib needs-net" data-a="cal-add" data-day="${d}" aria-label="Nuova attività per questo giorno">${ic('plus', 'sm')}</button></div>${(apDay.get(d) || []).map(cals.rowHTML).join('')}${ts.map(t => taskRow(t)).join('')}</div>`).join('') : '<div class="empty"><b>Niente in programma</b>Dai una data a un\'attività per vederla qui.</div>'}</div></div>`;
   }
   const cells = [];
   for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
@@ -534,7 +574,7 @@ function calHTML() {
     const ts = byDay.get(k) || [];
     cells.push(`<div class="tcal-d ${d.getMonth() !== mo ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-day="${k}">
       <div class="dn"><span>${d.getDate()}</span><button class="ib needs-net" data-a="cal-add" data-day="${k}" aria-label="Nuova attività il ${d.getDate()}">${ic('plus', 'sm')}</button></div>
-      <div class="tcal-ts">${ts.map(chip).join('')}</div></div>`);
+      <div class="tcal-ts">${(apDay.get(k) || []).map(apChip).join('')}${ts.map(chip).join('')}</div></div>`);
   }
   return `<div class="tcal">${head}<div class="tcal-dow">${GIORNI.map(g => `<span>${g}</span>`).join('')}</div><div class="tcal-grid" style="--rows:${cells.length / 7}">${cells.join('')}</div></div>`;
 }
@@ -793,11 +833,15 @@ async function listMenu(id) {
     { label: 'Sposta l\'elenco in prima posizione', value: 'first', icon: 'up', disabled: first && first.id === id },
     { label: hidden ? 'Mostra nella schermata' : 'Nascondi dalla schermata', value: 'hide', icon: 'panel' },
     { sep: true },
+    ...(cals.feeds().length ? [{ label: cals.defaultOf(id) ? `Calendario predefinito: ${cals.defaultOf(id).name}` : 'Calendario predefinito', value: 'defcal', icon: 'cal' }] : []),
+    ...(cals.writable(id).length ? [{ label: 'Nuovo appuntamento sul calendario', value: 'appt', icon: 'cal' }] : []),
     { label: 'Stampa elenco', value: 'print', icon: 'print' },
     { label: 'Elimina tutte le attività completate', value: 'clear', icon: 'check' },
   ], { current: 'sort:' + mode });
   if (!a || a === 'x') return;
   if (a === 'print') { printList(id); return; }
+  if (a === 'defcal') { cals.chooseDefault(id); return; }
+  if (a === 'appt') { cals.apptForm({ list: id }); return; }
   if (a === 'color') { pickLaneColor(id); return; }
   if (!store.canWrite()) return;
   if (a.startsWith('sort:')) store.update('settings', d => { d.sortTasks = d.sortTasks || {}; d.sortTasks[id] = a.slice(5); });

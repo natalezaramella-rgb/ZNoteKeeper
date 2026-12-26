@@ -23,6 +23,7 @@ import * as vault from './vault.js';
 import * as zlock from './zlock.js';
 import { importInbox } from './mailin.js';
 import * as gtasks from './gtasks.js';
+import * as calfeeds from './calfeeds.js';
 import * as claude from './claude.js';
 import * as crm from './crm.js';
 import * as people from './people.js';
@@ -254,6 +255,7 @@ async function enter({ readonly, fresh }) {
   startAutolock();
   tasks.scheduleLocalReminders();
   if (!app.readonly) { gtasks.finishConnect().catch(() => {}); setTimeout(() => gtasks.tick(), 3000); if (crm.enabled()) crm.cal.finishConnect().catch(() => {}); }
+  calfeeds.tick();
   // Claude ha chiesto di collegarsi (?claude=…): ora che l'app è sbloccata, lo chiediamo all'utente.
   claude.pendingFlow().catch(e => console.warn(e));
   if (!app.readonly) setTimeout(() => claude.markOldTasks().then(() => claude.tidyTasks()).catch(e => console.warn(e)), 2000);
@@ -276,6 +278,7 @@ function startPolling() {
       if (ok && app.R && app.R.view === 'vault' && store.zOpen()) vault.refresh();
       if (ok && app.readonly) { app.readonly = false; toast('Di nuovo online: puoi modificare le note.'); }
       if (ok) gtasks.tick();
+      if (ok) calfeeds.tick(true);
       if (ok) nbshare.syncAll();
       if (ok) board.publish();
       if (ok && crm.enabled()) { if (crmShared.ready()) crmShared.pull().catch(() => {}); else crmShared.init().catch(() => {}); }
@@ -397,6 +400,7 @@ app.lock = async (expired = false, { auto = false } = {}) => {
   if (!expired) api('POST', 'lock', {}, { quiet: true }).catch(() => {});
   setSession(null);
   gtasks.forget();
+  calfeeds.forget();
   crmShared.forget();
   crm.cal.forget();
   store.forgetMemory();

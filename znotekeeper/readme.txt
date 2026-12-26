@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.32.0
+Stable tag: 3.33.0
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -104,6 +104,17 @@ Sincronizzazione nei due sensi di elenchi e attività con Google Tasks (titolo, 
 * La sincronizzazione avviene nel browser mentre l'app è aperta e sbloccata (ogni 3 minuti e dopo ogni modifica): il sito non vede le attività. Il token di rinnovo di Google è conservato cifrato tra i dati dell'utente; il sito lo inoltra a Google solo per rinnovare l'accesso, senza salvarlo.
 * Su Google gli elenchi sincronizzati sono in chiaro. Tag, stella, colori, ora, ripetizioni, allegati e disegni restano solo in ZNoteKeeper.
 * Conflitti: vince la modifica più recente; se le note cambiano da entrambe le parti si tengono tutti e due i testi. Ciò che viene eliminato da una parte va nel cestino dell'altra (o viene eliminato su Google), a meno che nel frattempo sia stato modificato: allora la modifica vince.
+
+== Calendari nelle Attività ==
+
+Dalla 3.33.0. Attività › Calendari collegati (o Impostazioni › Calendari). Nessuna applicazione da registrare presso Google o Microsoft.
+
+* Lettura: per ogni calendario si incolla il link iCal di sola lettura e si sceglie l'elenco in cui mostrarne gli appuntamenti e quanto avanti guardare. Google: Impostazioni › calendario › Integra calendario › Indirizzo segreto in formato iCal. Outlook sul web: Impostazioni › Calendario › Calendari condivisi › Pubblica un calendario, link ICS. Se la voce manca, l'ha spenta l'amministratore dell'account.
+* Gli appuntamenti non diventano attività e non si salvano: l'app li rilegge ogni 10 minuti mentre è aperta. Spariscono 4 ore dopo la fine. Senza rete non si vedono; non compaiono nelle bacheche, nel widget Android e nel connettore Claude.
+* Il sito scarica il file per conto del browser (solo da calendar.google.com e dagli indirizzi di Outlook) e non salva né link né contenuto. I link stanno cifrati tra i dati dell'utente (elemento «calfeeds»).
+* Scrittura: indicando la casella email del calendario, «Nuovo appuntamento» manda un invito iCalendar a quella casella. Modifica e annullamento valgono solo per gli appuntamenti creati qui. L'invito finisce nel calendario principale della casella; in Gmail, a seconda di «Aggiungi inviti al mio calendario», può servire accettarlo o avere il mittente tra i contatti. L'email non è cifrata.
+* Calendario predefinito (menu ⋮ dell'elenco): le attività con data futura dell'elenco vanno sul calendario, titolo e data soltanto. Senza ora = tutto il giorno, con l'ora = un'ora. Data, ora e titolo cambiati qui mandano un aggiornamento; attività eliminata, spostata di elenco o senza più data = evento annullato; completata = evento lasciato com'è. Se l'evento viene spostato sul calendario cambia la data dell'attività; se viene tolto, l'attività resta. Gli inviti partono circa un minuto dopo la modifica, con l'app aperta; al massimo 60 all'ora.
+* Il formato iCal lo legge ical.js 2.2.1 (Mozilla Public License 2.0, https://github.com/kewisch/ical.js), in app/vendor/ical.min.js.
 
 == Accesso con Google ==
 
