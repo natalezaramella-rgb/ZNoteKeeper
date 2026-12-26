@@ -85,6 +85,8 @@ export function tick(synced = false) {
   repaint();
   refresh().then(() => synced && syncTasks()).catch(e => console.warn('calendari', e));
 }
+/** Letti (o almeno provati) tutti i calendari collegati: prima gli appuntamenti sono incompleti. */
+export const ready = () => feeds().every(f => { const x = DATA.get(f.id); return x && x.url === f.url; });
 export function forget() { DATA.clear(); lastSig = ''; pushErr = ''; pushWait = 0; }
 
 /** Appuntamenti di un calendario nell'intervallo, con sopra gli inviti mandati e non ancora tornati dal link. */

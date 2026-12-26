@@ -250,7 +250,54 @@ function dueGroups(l) {
   return out;
 }
 const dueGroup = g => `<section><h2 class="wday-h ${g.c}"><span>${esc(g.t)}</span>${g.s ? `<small>${esc(g.s)}</small>` : ''}<b>${g.items.length}</b></h2><div class="wrows">${g.items.map(dueRow).join('')}</div></section>`;
+// ---------- pagine «Calendario» e «Attività» (se ne possono aggiungere più d'una) ----------
+// Dati: { view, group, due, back, ahead, items, more }. In items: c = completata, a = appuntamento, e = quando sparisce.
+const toneOf = x => x.c ? 'done' : x.a ? (dayDiff(x.d) === 0 ? 'appt today' : 'appt') : x.d ? cls(x.d) : '';
+const isLate = x => !!x.d && !x.c && !x.a && dayDiff(x.d) < 0;
+const live = d => d.items.filter(x => (!x.a || x.e > Date.now()) && (d.due === 'range' ? dayDiff(x.d) >= -d.back && dayDiff(x.d) <= d.ahead : d.due === 'late' ? isLate(x) : true));
+const longDay = d => parseDay(d).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+function itemRow(x, withDay) {
+  const tone = toneOf(x), when = withDay || isLate(x) ? (x.d ? dayLab(x) : '') : x.h || (x.a ? 'Tutto il giorno' : '');
+  return `<div class="wrow ${tone}"><div class="wmain"><div class="tt">${x.a ? ic('cal', 'sm') : x.c ? ic('check', 'sm') : x.s ? ic('star', 'sm') : ''}${x.a ? esc(x.t) : mdInline(x.t)}</div><div class="sub">${x.st ? `<b>${esc(x.st)}</b> · ` : ''}${esc([x.up, x.p || x.l].filter(Boolean).join(' › '))}</div></div>
+    <div class="wend">${when ? `<span class="wday ${tone}">${esc(when)}</span>` : ''}${who(x.r)}</div></div>`;
+}
+/** how: day = un gruppo per giorno, due = scadute insieme e poi per giorno, list = elenco, who = assegnatario. */
+function groups(l, how) {
+  const m = new Map(), put = (k, g, x) => { if (!m.has(k)) m.set(k, { c: '', s: '', o: 0, ...g, items: [] }); m.get(k).items.push(x); };
+  for (const x of l) {
+    if (how === 'list') put(x.l, { t: x.l || 'Senza titolo' }, x);
+    else if (how === 'who') { if ((x.r || []).length) for (const n of x.r) put('n' + n, { t: n }, x); else put('', { t: 'Senza assegnatario', o: 1 }, x); }
+    else if (!x.d) put('none', { t: 'Senza scadenza' }, x);
+    else if (how === 'due' && isLate(x)) put('late', { t: 'Scadute', c: 'late', o: -1 }, x);
+    else { const n = dayDiff(x.d), name = { '-1': 'Ieri', 0: 'Oggi', 1: 'Domani' }[n]; put(x.d, { t: name || longDay(x.d), s: name ? longDay(x.d) : '', c: n === 0 ? 'today' : '' }, x); }
+  }
+  const out = [...m.values()];
+  return how === 'day' ? out : out.sort((a, b) => a.o - b.o || (how === 'due' ? 0 : a.t.localeCompare(b.t, 'it')));
+}
+const groupHTML = (g, withDay) => `<section><h2 class="wday-h ${g.c}"><span>${esc(g.t)}</span>${g.s ? `<small>${esc(g.s)}</small>` : ''}<b>${g.items.length}</b></h2><div class="wrows">${g.items.map(x => itemRow(x, withDay)).join('')}</div></section>`;
+const listHTML = (l, how) => `<div class="wdue">${groups(l, how).map(g => groupHTML(g, how === 'list' || how === 'who')).join('')}</div>`;
+/** Settimane intere da lunedì a domenica; i giorni fuori dall'intervallo restano vuoti. */
+function weeksHTML(l, d) {
+  const now = parseDay(isoDay(new Date())), add = (x, n) => new Date(x.getFullYear(), x.getMonth(), x.getDate() + n);
+  const from = add(now, -d.back), to = add(now, d.ahead), start = add(from, -((from.getDay() + 6) % 7)), by = new Map();
+  for (const x of l) by.set(x.d, [...(by.get(x.d) || []), x]);
+  let cells = '';
+  for (let w = start; w <= to; w = add(w, 7)) for (let i = 0; i < 7; i++) {
+    const c = add(w, i), iso = isoDay(c), out = c < from || c > to, n = dayDiff(iso);
+    const first = iso === isoDay(from) || c.getDate() === 1;
+    cells += `<div class="wcell ${out ? 'out' : n === 0 ? 'today' : n < 0 ? 'past' : ''} ${i > 4 ? 'we' : ''}">${out ? '' : `<div class="wnum"><b>${c.getDate()}</b>${n === 0 ? '<span>Oggi</span>' : first ? `<span>${esc(c.toLocaleDateString('it-IT', { month: 'long' }))}</span>` : ''}</div>
+      ${(by.get(iso) || []).map(x => `<div class="wev ${toneOf(x)}">${x.h ? `<b>${esc(x.h)}</b> ` : ''}${x.a ? esc(x.t) : mdInline(x.t)}</div>`).join('')}`}</div>`;
+  }
+  return `<div class="wcal"><div class="wcalh">${['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica'].map(x => `<span>${x}</span>`).join('')}</div><div class="wcells">${cells}</div></div>`;
+}
+const pageNote = d => {
+  const l = live(d), late = l.filter(isLate).length, done = l.filter(x => x.c).length, ap = new Set(l.filter(x => x.a).map(x => x.t + x.e)).size, open = l.filter(x => !x.a && !x.c).length - late;
+  return [late && `<b class="late">${plural(late, 'scaduta', 'scadute')}</b>`, open && `${open} da fare`, ap && plural(ap, 'appuntamento', 'appuntamenti'), done && plural(done, 'completata', 'completate'), d.more && `altre ${d.more} non mostrate`].filter(Boolean).join(' · ');
+};
+const noItems = () => empty('Niente da mostrare', 'Nessuna attività corrisponde ai filtri di questa pagina.');
 const VIEWS = {
+  cal: { title: 'Calendario', note: pageNote, html: d => { const l = live(d); return d.view === 'grid' ? weeksHTML(l, d) : l.length ? listHTML(l, 'day') : noItems(); } },
+  list: { title: 'Attività', note: pageNote, html: d => { const l = live(d); return l.length ? listHTML(l, d.group) : noItems(); } },
   projects: {
     title: 'Progetti',
     note: d => plural(d.length, 'progetto', 'progetti'),
@@ -314,10 +361,12 @@ function build() {
   const w = W, s = w.snap;
   baseTheme = ['dark', 'light'].includes(s.theme) ? s.theme : '';
   w.list = [];
+  // Quando sparisce il prossimo appuntamento concluso.
+  w.gone = Math.min(Infinity, ...s.pages.flatMap(p => (p.data.items || []).filter(x => x.a && x.e > Date.now()).map(x => x.e)));
   for (const p of s.pages) {
     const v = VIEWS[p.id];
     if (!v) continue;
-    w.list.push({ id: p.id, html: v.html(p.data, s.days), sec: Math.max(3, +p.sec || 20), title: v.title, note: v.note(p.data, s.days) });
+    w.list.push({ id: p.key || p.id, html: v.html(p.data, s.days), sec: Math.max(3, +p.sec || 20), title: p.title || v.title, note: v.note(p.data, s.days) });
   }
   if (!w.list.length) { wait('Nessuna pagina da mostrare', 'Scegli le pagine in Impostazioni › Bacheche.'); return; }
   if (!$('.wtop', root)) {
@@ -405,6 +454,7 @@ const step = n => { const w = W; w.touched = Date.now(); show((w.i + n + w.list.
 function size(m) {
   const g = m.querySelector('.wgrid'), set = k => m.style.setProperty('--k', k);
   if (g) { const n = g.children.length; set(n === 1 ? 1.9 : n === 2 ? 1.6 : n <= 4 ? 1.4 : 1.2); }
+  else if (m.querySelector('.wcal')) for (const k of [1.4, 1.25, 1.1, 1]) { set(k); if (m.scrollHeight <= m.clientHeight + 1) break; }
   else for (const [k, one] of [[2.5, 1], [2.2, 1], [1.9, 1], [1.7, 1], [1.5, 1], [1.5, 0], [1.4, 0]]) { set(k); m.classList.toggle('one', !!one); if (m.scrollHeight <= m.clientHeight + 1) break; }
   fit(m);
 }
@@ -428,7 +478,7 @@ function tick() {
   const now = Date.now(), dt = (now - w.at) / 1000;
   w.at = now;
   const day = isoDay(new Date());
-  if (day !== w.day) { w.day = day; build(); }
+  if (day !== w.day || now >= w.gone) { w.day = day; build(); }
   if (w.paused && now - w.touched > HOLD) resume();
   if (!w.paused) w.el += dt;
   measure();

@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.33.0
+Stable tag: 3.34.0
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -110,7 +110,7 @@ Sincronizzazione nei due sensi di elenchi e attività con Google Tasks (titolo, 
 Dalla 3.33.0. Attività › Calendari collegati (o Impostazioni › Calendari). Nessuna applicazione da registrare presso Google o Microsoft.
 
 * Lettura: per ogni calendario si incolla il link iCal di sola lettura e si sceglie l'elenco in cui mostrarne gli appuntamenti e quanto avanti guardare. Google: Impostazioni › calendario › Integra calendario › Indirizzo segreto in formato iCal. Outlook sul web: Impostazioni › Calendario › Calendari condivisi › Pubblica un calendario, link ICS. Se la voce manca, l'ha spenta l'amministratore dell'account.
-* Gli appuntamenti non diventano attività e non si salvano: l'app li rilegge ogni 10 minuti mentre è aperta. Spariscono 4 ore dopo la fine. Senza rete non si vedono; non compaiono nelle bacheche, nel widget Android e nel connettore Claude.
+* Gli appuntamenti non diventano attività e non si salvano: l'app li rilegge ogni 10 minuti mentre è aperta. Spariscono 4 ore dopo la fine. Senza rete non si vedono; nelle bacheche compaiono solo nelle pagine aggiunte che li prevedono (dalla 3.34.0), e non compaiono nel widget Android e nel connettore Claude.
 * Il sito scarica il file per conto del browser (solo da calendar.google.com e dagli indirizzi di Outlook) e non salva né link né contenuto. I link stanno cifrati tra i dati dell'utente (elemento «calfeeds»).
 * Scrittura: indicando la casella email del calendario, «Nuovo appuntamento» manda un invito iCalendar a quella casella. Modifica e annullamento valgono solo per gli appuntamenti creati qui. L'invito finisce nel calendario principale della casella; in Gmail, a seconda di «Aggiungi inviti al mio calendario», può servire accettarlo o avere il mittente tra i contatti. L'email non è cifrata.
 * Calendario predefinito (menu ⋮ dell'elenco): le attività con data futura dell'elenco vanno sul calendario, titolo e data soltanto. Senza ora = tutto il giorno, con l'ora = un'ora. Data, ora e titolo cambiati qui mandano un aggiornamento; attività eliminata, spostata di elenco o senza più data = evento annullato; completata = evento lasciato com'è. Se l'evento viene spostato sul calendario cambia la data dell'attività; se viene tolto, l'attività resta. Gli inviti partono circa un minuto dopo la modifica, con l'app aperta; al massimo 60 all'ora.
@@ -204,6 +204,12 @@ Dal menu ⋯ di un diario: «Condividi con un link…». Chi ha il link apre il 
 * Le modifiche degli ospiti (testo, titoli, nuove pagine, sezioni e gruppi, immagini incollate) arrivano nel diario alla prima sincronizzazione dell'app del proprietario; ciò che eliminano finisce nel suo Cestino.
 
 == Bacheca per monitor ==
+
+Dalla 3.34.0 a ogni bacheca si aggiungono quante pagine si vuole (fino a 20) di due tipi, ognuna con titolo, secondi e filtri propri: Impostazioni › Bacheche › bacheca › Pagine e rotazione.
+* Calendario: attività con data e appuntamenti dei calendari collegati, da N giorni fa a M giorni avanti (predefinito 5 e 15), a settimane o giorno per giorno.
+* Attività: elenco raggruppato per scadenza, elenco o assegnatario; scadenza qualsiasi, in un intervallo di giorni, già passata o assente.
+* Filtri di entrambe: parole nel titolo, elenchi, tag, assegnatari, progetto, stato, stella. Le completate si possono mostrare solo con un intervallo di date. I filtri generali della bacheca valgono solo per Progetti e Attività in scadenza.
+* Gli appuntamenti spariscono dal monitor 4 ore dopo la fine anche ad app chiusa. Non hanno tag, assegnatario, progetto né stella: con uno di questi filtri non compaiono. Al massimo 500 righe per pagina.
 
 Dalla 3.32.0 le bacheche possono essere più di una (Impostazioni › Bacheche, fino a 12), ognuna con nome, PIN, scadenza, pagine, filtri, tempi e tema propri. «Duplica» copia le impostazioni.
 * Tutti i monitor aprono lo stesso indirizzo, /znotekeeper/bacheca/, che mostra un QR code. Inquadrandolo con il telefono si controlla il codice di 4 caratteri, si sceglie la bacheca e si scrive il PIN: la bacheca parte sul monitor. Alla scadenza del PIN il monitor torna al QR code; il PIN va prima rinnovato in ZNoteKeeper. Da un touch si può anche scrivere il PIN sul monitor.

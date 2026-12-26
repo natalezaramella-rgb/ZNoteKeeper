@@ -1,7 +1,8 @@
 // Bacheche per monitor (3.29.0, più di una dalla 3.32.0): lato proprietario.
 // - Crea le bacheche; per ognuna sceglie nome, PIN, scadenza, pagine, secondi e giorni (tutto nelle impostazioni cifrate).
 // - Per ogni bacheca prepara la copia con i soli dati che mostra, la cifra con la sua chiave e la manda al sito.
-// Per aggiungere una pagina: una voce in PAGES qui (con i dati che servono) e una in board/board-view.js (come si disegna).
+// - Pagine «Calendario» e «Attività» (3.34.0): se ne aggiungono quante servono, ognuna con nome e filtri propri (cfg.extra).
+// Per aggiungere una pagina fissa: una voce in PAGES qui (con i dati che servono) e una in board/board-view.js (come si disegna).
 import { ic } from './icons.js';
 import { $, $$, esc, sheet, closeOverlay, confirmDialog, toast, fmtWhen, isoDay, today, pad } from './ui.js';
 import * as store from './store.js';
@@ -11,12 +12,16 @@ import * as projects from './projects.js';
 import { ME, AST, actState } from './meet.js';
 import { projTagsOf } from './tags.js';
 import { taskTagsOf } from './md.js';
+import { uuid } from './crypto.js';
+import * as cals from './calfeeds.js';
 import { newCode, newPin, newKey, okPin, weakPin, sha, fromPin, importK, sealK, sealData } from './boardkey.js';
 
 const OFF_RX = /conclu|archiv|chius|annull|cancell|abbandon|termin/i;
 const MARGIN = 14;      // giorni in più nella copia: la bacheca resta giusta anche se l'app non si apre per un po'
 const MAX_STATE = 1500; // caratteri dello stato: in una scheda non ce ne stanno di più
 const HEARTBEAT = 5 * 60 * 1000;
+const MAX_ITEMS = 500; // righe in una pagina aggiunta: di più su un monitor non si leggono
+const MAX_EXTRA = 20;
 
 // Impostazioni: boards = [{ bid, name, k, pin, exp, cfg }]. Prima della 3.32.0 ce n'era una sola, in «board».
 const boards = () => { const s = store.settings(); return s.boards || (s.board ? [{ name: 'Bacheca', ...s.board }] : []); };
@@ -36,12 +41,29 @@ export const PAGES = [
   { id: 'projects', label: 'Progetti', hint: 'Schede con responsabile, ultimo stato e attività in scadenza.', sec: 20, build: projectsData },
   { id: 'due', label: 'Attività in scadenza', hint: 'Scadute, di oggi e dei prossimi giorni, da tutti gli elenchi scelti.', sec: 20, build: dueData },
 ];
+/** Pagine che si aggiungono a scelta. type: cal = calendario, list = attività con filtri. */
+const TYPES = {
+  cal: { label: 'Calendario', hint: 'Attività e appuntamenti giorno per giorno, in un intervallo di date.', sec: 30 },
+  list: { label: 'Attività', hint: 'Elenco di attività scelte per titolo, tag, scadenza, assegnatario e altro.', sec: 20 },
+};
+const list = x => Array.isArray(x) ? x : [];
+const pick = (v, opts) => opts.includes(v) ? v : opts[0];
+/** Una pagina aggiunta con tutti i valori. lists, tags, who vuoti = nessun filtro; in who '' = senza assegnatario. */
+function extraOf(x) {
+  const type = x.type === 'cal' ? 'cal' : 'list';
+  return {
+    id: String(x.id), type, on: x.on !== false, name: x.name || TYPES[type].label, sec: num(x.sec, TYPES[type].sec, 3, 3600),
+    view: pick(x.view, ['grid', 'days']), group: pick(x.group, ['due', 'list', 'who']),
+    due: type === 'cal' ? 'range' : pick(x.due, ['any', 'range', 'late', 'none']), back: num(x.back, 5, 0, 90), ahead: num(x.ahead, 15, 0, 180),
+    text: String(x.text || ''), lists: list(x.lists), tags: list(x.tags), who: list(x.who), proj: x.proj || '', star: !!x.star,
+    acts: Array.isArray(x.acts) ? x.acts : OPEN_ST.map(([k]) => k), done: !!x.done, appts: x.appts === undefined ? type === 'cal' : !!x.appts,
+  };
+}
 function config(b) {
   const c = (b && b.cfg) || {};
   const pages = {};
   for (const p of PAGES) { const x = (c.pages || {})[p.id] || {}; pages[p.id] = { on: x.on !== false, sec: num(x.sec, p.sec, 3, 3600) }; }
-  const list = x => Array.isArray(x) ? x : [];
-  return { days: num(c.days, 7, 0, 90), every: num(c.every, 30, 5, 3600), ptags: list(c.ptags), atags: list(c.atags), theme: ['dark', 'light'].includes(c.theme) ? c.theme : 'auto', states: Array.isArray(c.states) ? c.states : null, acts: Array.isArray(c.acts) ? c.acts : OPEN_ST.map(([k]) => k), skipLists: Array.isArray(c.skipLists) ? c.skipLists : [], pages };
+  return { days: num(c.days, 7, 0, 90), every: num(c.every, 30, 5, 3600), ptags: list(c.ptags), atags: list(c.atags), theme: ['dark', 'light'].includes(c.theme) ? c.theme : 'auto', states: Array.isArray(c.states) ? c.states : null, acts: Array.isArray(c.acts) ? c.acts : OPEN_ST.map(([k]) => k), skipLists: list(c.skipLists), pages, extra: list(c.extra).map(extraOf) };
 }
 
 // ---------- dati mostrati in bacheca ----------
@@ -72,7 +94,8 @@ function tagOpts(c) {
   return { p: az(p), a: az(a) };
 }
 const okDay = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
-function lastDay(cfg) { const d = today(); d.setDate(d.getDate() + cfg.days + MARGIN); return isoDay(d); }
+const plusDays = n => { const d = today(); d.setDate(d.getDate() + n); return d; };
+const lastDay = cfg => isoDay(plusDays(cfg.days + MARGIN));
 
 function projectsData(cfg) {
   const states = new Set(cfg.states || defaultStates());
@@ -93,28 +116,61 @@ function projectsData(cfg) {
   });
 }
 
-function dueData(cfg) {
-  const max = lastDay(cfg), skip = new Set(cfg.skipLists), acts = new Set(cfg.acts), cl = !!store.settings().showClaudeTasks;
-  const out = [];
+/** Le attività degli elenchi, con ciò che serve ai filtri. done: anche le completate. */
+function* rows(done = false) {
+  const cl = !!store.settings().showClaudeTasks;
   for (const t of store.all('task')) {
-    const d = t.d.due && t.d.due.date;
-    if (t.completed || !okDay(d) || d > max || (!cl && t.d.by === 'claude')) continue;
+    if ((t.completed && !done) || (!cl && t.d.by === 'claude')) continue;
     let l = alive(t.parent_id), up = null;
-    if (l && l.kind === 'task') { up = l; if (up.completed || (!cl && up.d.by === 'claude')) continue; l = alive(l.parent_id); }
-    if (!l || l.kind !== 'list' || skip.has(l.id)) continue;
-    const st = taskState(up || t); // una sotto-attività segue lo stato della sua attività
-    if (!acts.has(st)) continue;
+    if (l && l.kind === 'task') { up = l; if ((up.completed && !t.completed) || (!cl && up.d.by === 'claude')) continue; l = alive(l.parent_id); }
+    if (!l || l.kind !== 'list') continue;
     const m = alive(t.d.meet), act = meetAct(t);
-    const p = alive(t.d.proj) || alive(act && act.proj) || alive(m && m.d.proj);
-    if (!tagOk(cfg.atags, taskTagsOf(t.d), up ? taskTagsOf(up.d) : [], act ? actTags(act) : [], p ? projTagsOf(p) : [])) continue;
-    out.push({ t: t.d.title || 'Senza titolo', d, h: t.d.due.time || '', l: l.d.title || '', p: p ? p.d.title || '' : '', up: up ? up.d.title || '' : '', r: (t.d.resp || []).map(person), s: t.d.star ? 1 : 0, st: st === 'todo' ? '' : AST.find(([k]) => k === st)[1] });
+    const p = alive(t.d.proj) || alive(act && act.proj) || alive(m && m.d.proj) || (up && alive(up.d.proj)) || null;
+    const own = t.d.due && okDay(t.d.due.date);
+    yield { t, up, l, p, st: taskState(up || t), d: own ? t.d.due.date : '', h: (own && t.d.due.time) || '', resp: (t.d.resp || []).length ? t.d.resp : (up && up.d.resp) || [], tags: [taskTagsOf(t.d), up ? taskTagsOf(up.d) : [], act ? actTags(act) : [], p ? projTagsOf(p) : []] };
   }
-  return out.sort((a, b) => a.d.localeCompare(b.d) || (a.h || '99').localeCompare(b.h || '99') || a.t.localeCompare(b.t, 'it'));
+}
+const item = x => ({ t: x.t.d.title || 'Senza titolo', d: x.d, h: x.h, l: x.l.d.title || '', p: x.p ? x.p.d.title || '' : '', up: x.up ? x.up.d.title || '' : '', r: x.resp.map(person), s: x.t.d.star ? 1 : 0, st: x.t.completed || x.st === 'todo' ? '' : AST.find(([k]) => k === x.st)[1], ...(x.t.completed ? { c: 1 } : {}) });
+const byDue = (a, b) => (a.d || '9').localeCompare(b.d || '9') || (a.h || '99').localeCompare(b.h || '99') || a.t.localeCompare(b.t, 'it');
+
+function dueData(cfg) {
+  const max = lastDay(cfg), skip = new Set(cfg.skipLists), acts = new Set(cfg.acts), out = [];
+  // Una sotto-attività segue lo stato della sua attività.
+  for (const x of rows()) if (x.d && x.d <= max && !skip.has(x.l.id) && acts.has(x.st) && tagOk(cfg.atags, ...x.tags)) out.push(item(x));
+  return out.sort(byDue);
+}
+
+const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Gli appuntamenti non hanno tag, assegnatario, progetto né stella: con uno di questi filtri non c'entrano. */
+const wantsAppts = c => c.appts && c.due === 'range' && !c.tags.length && !c.who.length && !c.proj && !c.star;
+/** Dati di una pagina aggiunta. I giorni si contano sul monitor: qui ce ne sono alcuni in più in avanti. */
+function extraData(c) {
+  const from = isoDay(plusDays(-c.back)), to = isoDay(plusDays(c.ahead + MARGIN)), words = fold(c.text).split(/\s+/).filter(Boolean);
+  const hit = s => { const f = fold(s); return words.every(w => f.includes(w)); };
+  const inDue = { any: () => true, none: d => !d, late: d => d && d <= isoDay(plusDays(MARGIN)), range: d => d >= from && d <= to }[c.due];
+  const out = [];
+  for (const x of rows(c.done && c.due === 'range')) {
+    if (!inDue(x.d) || (c.lists.length && !c.lists.includes(x.l.id)) || (!x.t.completed && !c.acts.includes(x.st))) continue;
+    if (c.star && !x.t.d.star) continue;
+    if (c.proj && !(x.p && x.p.id === c.proj)) continue;
+    if (c.who.length && !(x.resp.length ? x.resp.some(n => c.who.includes(n)) : c.who.includes(''))) continue;
+    if (!hit(x.t.d.title) || !tagOk(c.tags, ...x.tags)) continue;
+    out.push(item(x));
+  }
+  if (wantsAppts(c)) for (const o of cals.between(plusDays(-c.back), plusDays(c.ahead + MARGIN + 1))) {
+    const l = cals.listOfAppt(o);
+    if ((c.lists.length && !c.lists.includes(l)) || !hit(o.title)) continue;
+    // Uno per ogni giorno che tocca; e = quando sparisce, 4 ore dopo la fine.
+    cals.daysOf(o).forEach((d, i) => { if (d >= from && d <= to) out.push({ t: o.title, d, h: i ? '' : cals.timeOf(o), l: (store.get(l).d.title) || '', a: 1, e: +o.end + cals.KEEP }); });
+  }
+  out.sort(byDue);
+  return { view: c.type === 'cal' ? c.view : '', group: c.group, due: c.due, back: c.back, ahead: c.ahead, items: out.slice(0, MAX_ITEMS), more: Math.max(0, out.length - MAX_ITEMS) };
 }
 
 function snapshot(b) {
   const cfg = config(b);
   const pages = PAGES.filter(p => cfg.pages[p.id].on).map(p => ({ id: p.id, sec: cfg.pages[p.id].sec, data: p.build(cfg) }));
+  for (const x of cfg.extra) if (x.on) pages.push({ id: x.type, key: x.id, title: x.name, sec: x.sec, data: extraData(x) });
   return JSON.stringify({ v: 1, days: cfg.days, every: cfg.every, theme: cfg.theme, pages });
 }
 
@@ -123,6 +179,8 @@ const last = new Map(); // bid → { k, h, at }
 let running = false, again = false, changeT = null, inited = false;
 
 async function publishOne(b, force) {
+  // Appena aperta l'app i calendari collegati non sono ancora letti: la copia di prima è più completa.
+  if (!force && !cals.ready() && config(b).extra.some(x => x.on && wantsAppts(x))) return;
   const json = snapshot(b);
   const h = await sha(b.k + '|' + json); // l'impronta dipende dalla chiave: non dice nulla del contenuto
   const l = last.get(b.bid);
@@ -171,7 +229,7 @@ export function settingsHTML() {
   return `<div class="srow">${ic('board')}<div class="grow"><div class="lab">Bacheche per monitor</div><div class="hint">${hint}</div></div><button class="btn ${l.length ? 'ghost' : 'primary'} small needs-net" data-a="board">${l.length ? 'Gestisci' : 'Attiva'}</button></div>`;
 }
 
-let D = null; // { el, all: { bid: info }, generic, view: 'list' | 'new' | bid, from, show }
+let D = null; // { el, all: { bid: info }, generic, view: 'list' | 'new' | bid, page: pagina aggiunta aperta, from, show }
 
 /** Crea una bacheca (bid vuoto) o cambia il PIN di una che c'è già. */
 async function setPin(bid, pin, days, extra = {}) {
@@ -226,11 +284,63 @@ function paintNew(box) {
       <div class="row-end">${first ? '<button type="button" class="btn ghost" data-close>Annulla</button>' : '<button type="button" class="btn ghost" data-a="back">Annulla</button>'}<button class="btn primary">Crea la bacheca</button></div></form>`;
 }
 
+const tagRow = (attr, all, on) => all.length ? `<div class="bchks btags">${all.map(t => chk(`${attr}="${esc(t)}"`, on.includes(t), '#' + esc(t))).join('')}</div>` : '<p class="small muted">Nessun tag in uso.</p>';
+
+// ---------- pagine aggiunte ----------
+const DUES = [['any', 'Tutte, anche senza scadenza'], ['range', 'In un intervallo di giorni'], ['late', 'Solo quelle già scadute'], ['none', 'Solo quelle senza scadenza']];
+const rangeText = x => `da ${x.back ? plural(x.back, 'giorno', 'giorni') + ' fa' : 'oggi'} a ${x.ahead ? plural(x.ahead, 'giorno', 'giorni') + ' avanti' : 'oggi'}`;
+/** Riassunto dei filtri, sotto il nome della pagina. */
+function about(x) {
+  const names = x.lists.map(id => { const l = alive(id); return l ? l.d.title || 'Senza titolo' : 'elenco eliminato'; });
+  const p = x.proj && alive(x.proj);
+  return [TYPES[x.type].label, x.due === 'range' ? rangeText(x) : x.due === 'late' ? 'scadute' : x.due === 'none' ? 'senza scadenza' : '', names.join(', '), x.text && `titolo con «${x.text}»`, x.tags.map(t => '#' + t).join(' '), x.who.map(n => n ? person(n) : 'senza assegnatario').join(', '), x.proj && (p ? p.d.title : 'progetto eliminato'), x.star && 'con stella'].filter(Boolean).join(' · ');
+}
+const extraNow = () => { const b = boardOf(D.view); return (b && D.page && config(b).extra.find(x => x.id === D.page)) || null; };
+/** Quante voci vede adesso il monitor in questa pagina. */
+function countText(x) {
+  const d = extraData(x), now = Date.now(), max = isoDay(plusDays(x.ahead)), day = isoDay(today());
+  const l = d.items.filter(i => x.due === 'range' ? i.d <= max && (!i.a || i.e > now) : x.due === 'late' ? i.d < day : true);
+  const n = l.filter(i => !i.a).length, a = new Set(l.filter(i => i.a).map(i => i.t + i.e)).size;
+  return `Ora mostra ${plural(n, 'attività', 'attività')}${wantsAppts(x) ? ` e ${plural(a, 'appuntamento', 'appuntamenti')}` : ''}${d.more ? `. Sono troppe: restano fuori le ultime ${d.more}` : ''}.`;
+}
+function paintPage(box, x) {
+  const c = config(boardOf(D.view)), cal = x.type === 'cal';
+  const sel = (k, opts, label) => `<select data-x="${k}" aria-label="${label}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${x[k] === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const lists = store.all('list').sort(store.bySort).map(l => [l.id, l.d.title || 'Senza titolo']);
+  for (const id of x.lists) if (!lists.some(l => l[0] === id)) lists.push([id, 'Elenco eliminato']);
+  const people = [...new Set([ME, ...x.who.filter(Boolean), ...store.all('task').filter(t => !t.completed).flatMap(t => t.d.resp || [])])].sort((a, b) => (b === ME) - (a === ME) || a.localeCompare(b, 'it'));
+  const projs = projects.allProjects().map(p => [p.id, p.d.title || 'Senza titolo']).sort((a, b) => a[1].localeCompare(b[1], 'it'));
+  if (x.proj && !projs.some(p => p[0] === x.proj)) projs.push([x.proj, 'Progetto eliminato']);
+  box.innerHTML = `
+    <button type="button" class="btn ghost small" data-a="pback">${ic('back', 'sm')}${esc(boardOf(D.view).name)}</button>
+    <div class="bname"><label class="flab" for="xName">Titolo della pagina ${esc(TYPES[x.type].label)}</label><input class="field-in" id="xName" data-x="name" maxlength="40" value="${esc(x.name)}"></div>
+    <p class="bcount" role="status">${esc(countText(x))}</p>
+    ${cal ? `<div class="bline"><b>Vista</b>${sel('view', [['grid', 'Calendario a settimane'], ['days', 'Elenco giorno per giorno']], 'Vista')}</div>`
+      : `<div class="bline"><b>Scadenza</b>${sel('due', DUES, 'Scadenza')}</div>`}
+    ${x.due === 'range' ? `<div class="bline"><span>Da</span><input class="field-in bnum" type="number" min="0" max="90" data-x="back" value="${x.back}" aria-label="Giorni indietro"><span>giorni fa a</span><input class="field-in bnum" type="number" min="0" max="180" data-x="ahead" value="${x.ahead}" aria-label="Giorni in avanti"><span>giorni nel futuro</span></div>
+      ${chk('data-x="done"', x.done, 'Mostra anche le attività completate')}
+      ${chk('data-x="appts"', x.appts, `Mostra anche gli appuntamenti dei calendari collegati<small>Titolo e ora si leggono sul monitor. Spariscono 4 ore dopo la fine. Con un filtro per tag, assegnatario, progetto o stella non compaiono, perché non ne hanno.</small>`)}` : ''}
+    ${cal ? '' : `<div class="bline"><b>Raggruppa per</b>${sel('group', [['due', 'Scadenza'], ['list', 'Elenco'], ['who', 'Assegnatario']], 'Raggruppa per')}</div>`}
+    <h4>Titolo</h4>
+    <input class="field-in" data-x="text" maxlength="100" value="${esc(x.text)}" placeholder="Parole che il titolo deve contenere" aria-label="Il titolo contiene">
+    <h4>Elenchi</h4>
+    <div class="bchks btags">${lists.map(([id, t]) => chk(`data-xl="lists" value="${esc(id)}"`, x.lists.includes(id), esc(t))).join('')}</div>
+    <h4>Tag</h4>
+    ${tagRow('data-xl="tags" value', tagOpts({ ptags: [], atags: [...c.atags, ...x.tags] }).a, x.tags)}
+    <h4>Assegnatario</h4>
+    <div class="bchks btags">${['', ...people].map(n => chk(`data-xl="who" value="${esc(n)}"`, x.who.includes(n), n ? esc(person(n)) : 'Senza assegnatario')).join('')}</div>
+    <p class="small muted">In elenchi, tag e assegnatari: senza spunte si vede tutto, con più spunte ne basta una. Filtri diversi valgono insieme.</p>
+    <h4>Altro</h4>
+    <div class="bline"><b>Progetto</b>${sel('proj', [['', 'Tutti'], ...projs], 'Progetto')}</div>
+    <div class="bchks">${OPEN_ST.map(([k, l]) => chk(`data-xl="acts" value="${k}"`, x.acts.includes(k), l)).join('')}</div>
+    <div class="bline">${chk('data-x="star"', x.star, 'Solo quelle con la stella')}</div>
+    <div class="row-end"><button class="btn danger small" data-a="pdel">Togli la pagina</button><button class="btn ghost small" data-a="pdup">${ic('copy', 'sm')}Duplica</button><button class="btn primary" data-a="pback">Fatto</button></div>`;
+}
+
 function paintOne(box) {
   const b = boardOf(D.view), i = D.all[b.bid], c = config(b);
   const states = new Set(c.states || defaultStates());
   const lists = store.all('list').sort(store.bySort), tags = tagOpts(c);
-  const tagRow = (attr, all, on) => all.length ? `<div class="bchks btags">${all.map(t => chk(`${attr}="${esc(t)}"`, on.includes(t), '#' + esc(t))).join('')}</div>` : '<p class="small muted">Nessun tag in uso.</p>';
   box.innerHTML = `
     <button type="button" class="btn ghost small" data-a="back">${ic('back', 'sm')}Tutte le bacheche</button>
     <div class="bname"><label class="flab" for="bName">Nome</label><input class="field-in" id="bName" maxlength="60" value="${esc(b.name)}"></div>
@@ -246,14 +356,19 @@ function paintOne(box) {
     <details class="bdir"><summary>Indirizzo diretto di questa bacheca</summary><p class="small muted">Apre questa bacheca senza passare dal QR code: il PIN si scrive sul monitor.</p>${urlRow(i.url, 'Indirizzo diretto della bacheca')}</details>` : ''}
     <h4>Pagine e rotazione</h4>
     ${PAGES.map(p => `<div class="bpage">${chk(`data-page="${p.id}"`, c.pages[p.id].on, `<b>${esc(p.label)}</b><small>${esc(p.hint)}</small>`)}<div class="bsec"><input class="field-in bnum" type="number" min="3" max="3600" data-sec="${p.id}" value="${c.pages[p.id].sec}" aria-label="Secondi per ${esc(p.label)}"><span>secondi</span></div></div>`).join('')}
+    ${c.extra.map(x => `<div class="bpage">${chk(`data-xon="${esc(x.id)}"`, x.on, `<b>${esc(x.name)}</b><small>${esc(about(x))}</small>`)}<div class="bsec"><button type="button" class="btn ghost small" data-xopen="${esc(x.id)}" aria-label="Modifica la pagina ${esc(x.name)}">Modifica</button><input class="field-in bnum" type="number" min="3" max="3600" data-xsec="${esc(x.id)}" value="${x.sec}" aria-label="Secondi per ${esc(x.name)}"><span>secondi</span></div></div>`).join('')}
+    <div class="bline">${Object.entries(TYPES).map(([k, t]) => `<button type="button" class="btn ghost small" data-xnew="${k}">${ic('plus', 'sm')}Pagina ${esc(t.label)}</button>`).join('')}</div>
+    <p class="small muted">Di queste due puoi aggiungerne quante ne vuoi, ognuna con il suo nome e i suoi filtri. ${Object.values(TYPES).map(t => `<b>${esc(t.label)}</b>: ${esc(t.hint)}`).join(' ')}</p>
     <p class="small muted">I secondi valgono per una schermata. Se una pagina è più lunga scorre piano da sola e dura in proporzione: con 20 secondi, una pagina lunga due schermate e mezza resta 50 secondi.</p>
-    <div class="bline"><span>Mostra le attività che scadono nei prossimi</span><input class="field-in bnum" type="number" min="0" max="90" data-c="days" value="${c.days}" aria-label="Giorni in anticipo"><span>giorni, oltre a quelle già scadute</span></div>
     <div class="bline"><span>Il monitor aggiorna i dati ogni</span><input class="field-in bnum" type="number" min="5" max="3600" data-c="every" value="${c.every}" aria-label="Secondi tra un aggiornamento e l'altro"><span>secondi</span></div>
+    <h4>Filtri di «Progetti» e «Attività in scadenza»</h4>
+    <p class="small muted">Le pagine aggiunte hanno filtri propri: si cambiano con Modifica.</p>
+    <div class="bline"><span>Mostra le attività che scadono nei prossimi</span><input class="field-in bnum" type="number" min="0" max="90" data-c="days" value="${c.days}" aria-label="Giorni in anticipo"><span>giorni, oltre a quelle già scadute</span></div>
     <h4>Stati dei progetti da mostrare</h4>
     <div class="bchks">${stateOpts().map(s => chk(`data-state="${esc(s)}"`, states.has(s), s ? esc(s) : 'Senza stato')).join('')}</div>
     <h4>Stati delle attività da mostrare</h4>
     <div class="bchks">${OPEN_ST.map(([k, l]) => chk(`data-act="${k}"`, c.acts.includes(k), l)).join('')}</div>
-    <p class="small muted">Vale in entrambe le pagine. «In corso» e «In attesa» si impostano nelle azioni di progetti e riunioni; le altre attività aperte sono «Da fare». Quelle completate non compaiono.</p>
+    <p class="small muted">«In corso» e «In attesa» si impostano nelle azioni di progetti e riunioni; le altre attività aperte sono «Da fare». Quelle completate non compaiono.</p>
     <h4>Tag dei progetti</h4>
     ${tagRow('data-ptag', tags.p, c.ptags)}
     <h4>Tag delle attività</h4>
@@ -270,9 +385,10 @@ function paint() {
   const box = $('.bbody', D.el);
   if (!['list', 'new'].includes(D.view) && !boardOf(D.view)) D.view = 'list';
   if (D.view === 'list' && !boards().length) D.view = 'new';
-  (D.view === 'list' ? paintList : D.view === 'new' ? paintNew : paintOne)(box);
+  const x = extraNow();
+  if (x) paintPage(box, x); else (D.view === 'list' ? paintList : D.view === 'new' ? paintNew : paintOne)(box);
 }
-function go(view, from = '') { D.view = view; D.from = from; D.show = false; paint(); const sc = D.el.closest('.sheet') || D.el; sc.scrollTop = 0; }
+function go(view, from = '', page = '') { D.view = view; D.from = from; D.page = page; D.show = false; paint(); const sc = D.el.closest('.sheet') || D.el; sc.scrollTop = 0; }
 const cleanName = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 const fail = m => { const e = D && $('.err', D.el); if (e) e.textContent = m; else toast(m); };
 function readPin() {
@@ -291,7 +407,7 @@ export async function openDialog(onDone, view = 'list') {
   if (!store.canWrite()) return;
   const el = sheet(`<h3>${ic('board')} Bacheche per monitor</h3><div class="bbody"><p class="muted">Un attimo…</p></div>`, { wide: true, label: 'Bacheche per monitor', onClose: () => { D = null; if (onDone) onDone(); } });
   el.classList.add('nbs', 'bdlg');
-  D = { el, all: {}, generic: '', view, from: '', show: false };
+  D = { el, all: {}, generic: '', view, page: '', from: '', show: false };
   let r;
   try { r = await api('GET', 'board'); } catch (e) { toast(e.message); closeOverlay(); return; }
   if (!D || D.el !== el) return;
@@ -306,6 +422,18 @@ export async function openDialog(onDone, view = 'list') {
     try { await fn(); } catch (e) { fail(e.message || String(e)); } finally { if (btn) btn.disabled = false; }
   };
   const bid = () => D.view;
+  const patchExtra = (id, v) => patchCfg(c => { c.extra = list(c.extra).map(x => x.id === id ? { ...x, ...v } : x); });
+  const addExtra = async v => {
+    const l = config(boardOf(bid())).extra;
+    if (l.length >= MAX_EXTRA) { toast(`Al massimo ${MAX_EXTRA} pagine aggiunte per bacheca.`); return; }
+    const names = l.map(x => x.name), id = uuid();
+    let name = v.name || TYPES[v.type].label;
+    for (let i = 2; names.includes(name); i++) name = `${(v.name || TYPES[v.type].label).slice(0, 36)} ${i}`;
+    await patchCfg(c => { c.extra = [...list(c.extra), { ...v, id, name }]; });
+    if (D) go(bid(), '', id);
+  };
+  /** Pagine accese, senza contare quella indicata. */
+  const others = id => { const c = config(boardOf(bid())); return PAGES.filter(p => c.pages[p.id].on).length + c.extra.filter(x => x.on && x.id !== id).length; };
   el.addEventListener('submit', e => {
     e.preventDefault();
     if (!store.canWrite()) return;
@@ -335,13 +463,23 @@ export async function openDialog(onDone, view = 'list') {
   });
   el.addEventListener('click', e => {
     const o = e.target.closest('[data-open]'), k = e.target.closest('[data-kick]'), cp = e.target.closest('[data-copy]');
+    const xo = e.target.closest('[data-xopen]'), xn = e.target.closest('[data-xnew]');
     if (o) { go(o.dataset.open); return; }
+    if (xo) { go(bid(), '', xo.dataset.xopen); return; }
+    if (xn) { if (store.canWrite()) addExtra({ type: xn.dataset.xnew }); return; }
     if (cp) { copy(cp.dataset.copy); return; }
     if (k) { busy(k, async () => { D.all[bid()] = await api('POST', 'board/kick', { bid: bid(), screen: k.dataset.kick }); paint(); toast('Monitor scollegato.'); }); return; }
     const t = e.target.closest('[data-a]');
     if (!t) return;
     const a = t.dataset.a;
     if (a === 'back') go('list');
+    if (a === 'pback') go(bid());
+    if (a === 'pdup' && store.canWrite()) { const x = list(boardOf(bid()).cfg.extra).find(y => y.id === D.page); if (x) addExtra(JSON.parse(JSON.stringify(x))); }
+    if (a === 'pdel' && store.canWrite()) {
+      const id = D.page;
+      if (!others(id)) { toast('Serve almeno una pagina.'); return; }
+      patchCfg(c => { c.extra = list(c.extra).filter(x => x.id !== id); }).then(() => { if (D) go(bid()); toast('Pagina tolta.'); });
+    }
     if (a === 'new') go('new');
     if (a === 'dup') go('new', bid());
     if (a === 'gen') { const i = $('#bPin', el); i.value = newPin(); i.focus(); }
@@ -371,9 +509,29 @@ export async function openDialog(onDone, view = 'list') {
         if (box && D.all[id].name !== (box.checked ? name : '')) { const i = await api('POST', 'board/name', { bid: id, name: box.checked ? name : '' }); if (D) D.all[id] = i; }
       });
     } else if (ds.page) {
-      if (!t.checked && !$$('[data-page]', el).some(x => x.checked)) { t.checked = true; toast('Serve almeno una pagina.'); return; }
+      if (!t.checked && !$$('[data-page],[data-xon]', el).some(x => x.checked)) { t.checked = true; toast('Serve almeno una pagina.'); return; }
       page(ds.page, { on: t.checked });
-    } else if (ds.sec) { t.value = num(t.value, cfg().pages[ds.sec].sec, 3, 3600); page(ds.sec, { sec: +t.value }); }
+    } else if (ds.xon) {
+      if (!t.checked && !$$('[data-page],[data-xon]', el).some(x => x.checked)) { t.checked = true; toast('Serve almeno una pagina.'); return; }
+      patchExtra(ds.xon, { on: t.checked });
+    } else if (ds.xsec) { t.value = num(t.value, cfg().extra.find(x => x.id === ds.xsec).sec, 3, 3600); patchExtra(ds.xsec, { sec: +t.value }); }
+    else if (ds.x || ds.xl) {
+      const x = extraNow(), k = ds.x || ds.xl;
+      if (!x) return;
+      let v;
+      if (ds.xl) {
+        v = $$(`[data-xl="${k}"]`, el).filter(i => i.checked).map(i => i.value);
+        if (k === 'acts' && !v.length) { t.checked = true; toast('Serve almeno uno stato delle attività.'); return; }
+      } else if (t.type === 'checkbox') v = t.checked;
+      else if (t.type === 'number') { v = num(t.value, x[k], 0, +t.max); t.value = v; }
+      else { v = t.value.replace(/\s+/g, ' ').trim(); if (k === 'name') { v = v || x.name; t.value = v; } }
+      patchExtra(x.id, { [k]: v }).then(() => {
+        const n = D && extraNow();
+        if (!n) return;
+        if (k === 'due') paint(); else { const o = $('.bcount', el); if (o) o.textContent = countText(n); }
+      });
+    }
+    else if (ds.sec) { t.value = num(t.value, cfg().pages[ds.sec].sec, 3, 3600); page(ds.sec, { sec: +t.value }); }
     else if (ds.c === 'days') { t.value = num(t.value, cfg().days, 0, 90); patchCfg(c => { c.days = +t.value; }); }
     else if (ds.c === 'every') { t.value = num(t.value, cfg().every, 5, 3600); patchCfg(c => { c.every = +t.value; }); }
     else if (ds.ptag !== undefined) patchCfg(c => { c.ptags = $$('[data-ptag]', el).filter(x => x.checked).map(x => x.dataset.ptag); });
