@@ -1130,6 +1130,9 @@ body.offline .app.desk .navscr.up{top:22px}
 .bdlg .bad{color:var(--danger)}
 .bdlg .bitem{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:10px 14px;margin:8px 0;border:1px solid var(--line);border-radius:12px;background:var(--surface);text-align:left}
 .bdlg .bitem .grow{flex:1;min-width:0} .bdlg .bitem:hover{background:var(--surface-2)} .bdlg .bitem b{overflow-wrap:anywhere} .bdlg .bitem small{display:block;color:var(--muted);font-size:13px}
+.bdlg .bcount{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--surface-2);font-weight:600}
+.bdlg .bpage .bchk{min-width:0} .bdlg .bpage .bchk span{min-width:0;overflow-wrap:anywhere}
+@media (max-width:560px){.bdlg .bpage{flex-wrap:wrap}}
 .bdlg .bname{margin:12px 0} .bdlg .bdir{margin:14px 0} .bdlg .bdir summary{cursor:pointer;font-weight:600}
 .nbs h3{display:flex;align-items:center;gap:8px}
 .nbs-pick{display:flex;flex-direction:column;gap:8px;margin:12px 0}

@@ -85,6 +85,26 @@ footer.late .wsum{color:var(--danger)} footer.soon .wsum{color:var(--due)}
 .wwho{display:flex;align-items:center;gap:calc(.4*var(--u));max-width:100%;font-size:calc(1.15*var(--u))} .wwho .wav{width:calc(1.8*var(--u));height:calc(1.8*var(--u));font-size:calc(.8*var(--u))}
 .wwho .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+.wrow.done{opacity:.65} .wrow.done .tt{text-decoration:line-through} .wrow .tt .i{fill:none} .wrow:not(.done):not(.appt) .tt .i{fill:currentColor}
+.wrow.appt{border-left:calc(.45*var(--u)) solid var(--accent)} .wrow.appt .tt .i{color:inherit}
+
+/* calendario a settimane: riempie lo schermo, e cresce se in un giorno ci sono molte cose */
+.wcal{height:100%;display:flex;flex-direction:column}
+.wcalh{position:sticky;top:0;z-index:1;flex:none;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.5rem;background:var(--bg);height:2.6rem;align-items:center;font-size:1.3rem;font-weight:700;color:var(--muted);text-transform:capitalize}
+.wcalh span{padding-left:.8rem;overflow:hidden;text-overflow:ellipsis}
+.wcells{flex:1 0 auto;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.5rem;grid-auto-rows:minmax(8rem,auto)}
+.wcell{background:var(--surface);border:1px solid var(--line);border-radius:.8rem;padding:.5rem .6rem .6rem;min-width:0;display:flex;flex-direction:column;gap:.35rem}
+.wcell.we,.wcell.past{background:color-mix(in srgb,var(--surface) 55%,var(--bg))} .wcell.out{background:none;border-color:transparent}
+.wcell.today{border:.2rem solid var(--due);background:var(--surface)}
+.wnum{display:flex;align-items:baseline;gap:.6rem;font-size:1.25rem;color:var(--muted)} .wnum b{font-family:var(--f-display);font-size:1.7rem;line-height:1.1;color:var(--ink)}
+.wcell.past .wnum b{color:var(--muted)} .wcell.today .wnum *{color:var(--due);font-weight:700}
+.wev{font-size:calc(1.2*var(--u));line-height:1.25;font-weight:600;padding:calc(.25*var(--u)) calc(.5*var(--u));border-radius:calc(.45*var(--u));background:var(--surface-3);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;flex:none}
+.wev b{font-variant-numeric:tabular-nums}
+.wev.late{background:var(--danger-soft);color:var(--danger)} .wev.today,.wev.tom{background:var(--due-soft)}
+.wev.appt{background:transparent;border:1px solid var(--line);border-left:calc(.35*var(--u)) solid var(--accent)}
+.wev.done{opacity:.65;text-decoration:line-through}
+.wtit h1{overflow:hidden;text-overflow:ellipsis;padding-bottom:.15em;margin-bottom:-.15em}
+
 .wempty{height:100%;display:grid;place-content:center;justify-items:center;text-align:center;gap:.75rem;color:var(--muted);font-size:1.6rem}
 .wempty.full{position:absolute;inset:0;padding:2rem} .wempty .i{width:5rem;height:5rem;color:var(--accent)} .wempty h2{color:var(--ink);font-size:2.4rem}
 
