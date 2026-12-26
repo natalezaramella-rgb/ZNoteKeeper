@@ -61,6 +61,7 @@ footer.late .wsum{color:var(--danger)} footer.soon .wsum{color:var(--due)}
 .wd{display:flex;gap:calc(.8*var(--u));align-items:baseline;min-width:0}
 .wd .tt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wday{flex:none;font-weight:700;white-space:nowrap}
+.wwarn{display:inline-block;color:var(--danger);margin-right:.3em} .wwarn .i{width:1.05em;height:1.05em;vertical-align:-.15em;color:inherit!important;fill:none!important;stroke-width:2.4}
 .wday.late{color:var(--danger)} .wday.today,.wday.tom{color:var(--due)}
 
 /* attività in scadenza */
@@ -89,7 +90,7 @@ footer.late .wsum{color:var(--danger)} footer.soon .wsum{color:var(--due)}
 .wrow.appt{border-left:calc(.45*var(--u)) solid var(--accent)} .wrow.appt .tt .i{color:inherit}
 
 /* colore dell'elenco: riempie la voce; una scaduta ha in più il bordo rosso. In «Attività in scadenza» è solo una striscia */
-.wrow.stripe,.wrow.tint{border-left:calc(.45*var(--u)) solid var(--lc)}
+.wrow.tint{border-left:calc(.45*var(--u)) solid var(--lc)}
 .wrow.tint{background:color-mix(in srgb,var(--lc) 24%,var(--surface))}
 .wrow.tint.late{box-shadow:inset 0 0 0 calc(.15*var(--u)) var(--danger)}
 

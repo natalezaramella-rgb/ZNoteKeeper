@@ -1117,7 +1117,7 @@ body.offline .app.desk .navscr.up{top:22px}
 .app.desk .bsection .bside[hidden]{display:none} .app.desk .bsection .bside[hidden]+.bbody{grid-column:1/-1}
 .bsection .bitem[aria-current=true]{border-color:var(--accent);background:var(--surface-2)}
 .bsection .bbody>h4:first-child,.bsection .bside>h4:first-child,.bsection .bcols>div>h4:first-child{margin-top:8px}
-@media (min-width:1240px){.app.desk .bcols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px}}
+@media (min-width:1240px){.app.desk .bcols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:40px} .app.desk .bcols.beven{grid-template-columns:1fr 1fr}}
 /* finestra «Condividi con un link» nell'app */
 .bdlg .bgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media (max-width:560px){.bdlg .bgrid{grid-template-columns:1fr}}
@@ -1133,6 +1133,7 @@ body.offline .app.desk .navscr.up{top:22px}
 .bdlg .btags{max-height:168px;overflow:auto}
 .bdlg .bpage{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
 .bdlg .bsec{display:flex;gap:8px;align-items:center;flex:none}
+.bdlg .bsec .ib{width:36px;height:36px} .bdlg .bsec .ib:disabled{opacity:.3}
 .bdlg .bnote{display:flex;gap:10px;background:var(--surface-2);border-radius:12px;padding:12px;margin:12px 0}
 .bdlg .bnote b,.bdlg .bnote span{display:block}
 .bdlg .bnote span{color:var(--muted);font-size:13px}
@@ -1141,7 +1142,7 @@ body.offline .app.desk .navscr.up{top:22px}
 .bdlg .bitem .grow{flex:1;min-width:0} .bdlg .bitem:hover{background:var(--surface-2)} .bdlg .bitem b{overflow-wrap:anywhere} .bdlg .bitem small{display:block;color:var(--muted);font-size:13px}
 .bdlg .bcount{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--surface-2);font-weight:600}
 .bdlg .bpage .bchk{min-width:0} .bdlg .bpage .bchk span{min-width:0;overflow-wrap:anywhere}
-@media (max-width:560px){.bdlg .bpage{flex-wrap:wrap}}
+@media (max-width:560px){.bdlg .bpage{flex-wrap:wrap} .bdlg .bsec{flex-wrap:wrap} .bdlg .bsec .ib{width:44px;height:44px}}
 .bdlg .bname{margin:12px 0} .bdlg .bdir{margin:14px 0} .bdlg .bdir summary{cursor:pointer;font-weight:600}
 .nbs h3{display:flex;align-items:center;gap:8px}
 .nbs-pick{display:flex;flex-direction:column;gap:8px;margin:12px 0}
