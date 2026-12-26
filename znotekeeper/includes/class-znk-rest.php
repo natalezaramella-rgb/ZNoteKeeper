@@ -109,6 +109,8 @@ class ZNK_REST
 
         self::r('/gtasks/token', 'POST', ['ZNK_GTasks', 'token']);
         self::r('/gtasks/revoke', 'POST', ['ZNK_GTasks', 'revoke']);
+        self::r('/cal/feed', 'POST', ['ZNK_CalFeed', 'feed']);
+        self::r('/cal/invite', 'POST', ['ZNK_CalFeed', 'invite']);
 
         self::r('/push', 'POST', [$c, 'push_subscribe']);
         self::r('/push', 'DELETE', [$c, 'push_unsubscribe'], 'device');

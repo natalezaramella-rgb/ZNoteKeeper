@@ -15,6 +15,7 @@ import { unb64, b64, rand, aesEnc } from './crypto.js';
 import { scheduleLocalReminders } from './tasks.js';
 import * as Z from './zlock.js';
 import * as G from './gtasks.js';
+import * as CF from './calfeeds.js';
 import * as V from './vault.js';
 import * as K from './share.js';
 import * as CL from './claude.js';
@@ -85,6 +86,8 @@ function paint(el) {
       </div></div>
 
       <div class="sect"><h3>Google Tasks</h3><div class="card">${gtasksHTML(me, lists)}</div></div>
+
+      <div class="sect"><h3>Calendari</h3><div class="card">${CF.settingsHTML()}</div></div>
 
       <div class="sect"><h3>Claude</h3><div class="card">${CL.settingsHTML()}</div></div>
 
@@ -249,6 +252,7 @@ async function onClick(e) {
     if (a.startsWith('cl-') && await CL.onAction(a, b, () => paint(el))) return;
     switch (a) {
       case 'lock': app.lock(); break;
+      case 'calfeeds': CF.openDialog(() => paint(el)); break;
       case 'board': await B.openDialog(() => paint(el)); break;
       case 'z-on': await Z.enableFlow(); paint(el); break;
       case 'gt-connect':
