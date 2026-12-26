@@ -204,8 +204,8 @@ function askPin(msg = '') {
 }
 
 // ---------- pagine ----------
-// Ogni pagina: title, html(dati, giorni) → contenuto (se è più alto dello schermo scorre da solo), note(dati, giorni) → riassunto in alto.
-// Una pagina nuova si aggiunge qui e in PAGES di js/board.js.
+// Ogni tipo di pagina: title, html(dati) → contenuto (se è più alto dello schermo scorre da solo), note(dati) → riassunto in alto.
+// Un tipo nuovo si aggiunge qui e in TYPES di js/board.js.
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const ini = n => String(n).split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 const hue = n => `var(--s${[...String(n)].reduce((a, c) => a + c.charCodeAt(0), 0) % 6 + 1})`;
@@ -214,6 +214,7 @@ const who = r => (r || []).length ? `<span class="wwho">${r.slice(0, 2).map(n =>
 const cls = d => { const n = dayDiff(d); return n < 0 ? 'late' : n === 0 ? 'today' : n === 1 ? 'tom' : ''; };
 const dayLab = x => { const n = dayDiff(x.d); return (n < -1 ? `${-n} giorni fa` : fmtDay(x.d)) + (x.h && n >= 0 ? ` ${x.h}` : ''); };
 const within = days => x => dayDiff(x.d) <= days;
+const warn = () => `<span class="wwarn" role="img" aria-label="Scaduta">${ic('warn', 'sm')}</span>`;
 const empty = (h, p) => `<div class="wempty">${ic('check')}<h2>${h}</h2><p>${p}</p></div>`;
 
 function projCard(p, days) {
@@ -224,44 +225,22 @@ function projCard(p, days) {
     <div class="wown">${p.ow ? `<span class="wav" style="--c:${hue(p.ow)}">${esc(ini(p.ow))}</span><b>${esc(p.ow)}</b>` : '<span class="none">Senza responsabile</span>'}</div>
     <div class="wstate"><div class="md">${p.md ? mdToHtml(p.md) : '<p class="none">Nessuno stato scritto.</p>'}</div></div>
     ${at ? `<div class="wat">Stato: ${esc(at.toLowerCase())}</div>` : ''}
-    <footer class="${late ? 'late' : due.length ? 'soon' : ''}">${due.length ? `<div class="wsum">${late ? plural(late, 'scaduta', 'scadute') : ''}${late && due.length > late ? ' · ' : ''}${due.length > late ? `${due.length - late} in scadenza` : ''}</div>
-      ${due.slice(0, 2).map(x => `<div class="wd"><span class="wday ${cls(x.d)}">${esc(dayLab(x))}</span><span class="tt">${mdInline(x.t)}</span></div>`).join('')}` : '<div class="wsum none">Nessuna attività in scadenza</div>'}</footer>
+    <footer class="${late ? 'late' : due.length ? 'soon' : ''}">${due.length ? `<div class="wsum">${late ? warn() + plural(late, 'scaduta', 'scadute') : ''}${late && due.length > late ? ' · ' : ''}${due.length > late ? `${due.length - late} in scadenza` : ''}</div>
+      ${due.slice(0, 2).map(x => `<div class="wd"><span class="wday ${cls(x.d)}">${dayDiff(x.d) < 0 ? warn() : ''}${esc(dayLab(x))}</span><span class="tt">${mdInline(x.t)}</span></div>`).join('')}` : '<div class="wsum none">Nessuna attività in scadenza</div>'}</footer>
   </article>`;
 }
-function dueRow(x) {
-  const late = dayDiff(x.d) < 0, when = late ? dayLab(x) : x.h;
-  const sub = [x.up, x.p || x.l].filter(Boolean).join(' › ');
-  return `<div class="wrow ${cls(x.d)}${x.k ? ' stripe' : ''}"${tinted(x)[1]}><div class="wmain"><div class="tt">${x.s ? ic('star', 'sm') : ''}${mdInline(x.t)}</div><div class="sub">${x.st ? `<b>${esc(x.st)}</b> · ` : ''}${esc(sub)}</div></div>
-    <div class="wend">${when ? `<span class="wday ${cls(x.d)}">${esc(when)}</span>` : ''}${who(x.r)}</div></div>`;
-}
-// Scadenze raggruppate: tutte le scadute insieme (ogni riga dice da quando), poi un gruppo per giorno.
-function dueGroups(l) {
-  const out = [];
-  for (const x of l) {
-    const late = dayDiff(x.d) < 0, k = late ? 'late' : x.d;
-    let g = out[out.length - 1];
-    if (!g || g.k !== k) {
-      const n = dayDiff(x.d), long = parseDay(x.d).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
-      g = { k, c: cls(x.d), t: late ? 'Scadute' : n === 0 ? 'Oggi' : n === 1 ? 'Domani' : long, s: !late && n < 2 ? long : '', items: [] };
-      out.push(g);
-    }
-    g.items.push(x);
-  }
-  return out;
-}
-const dueGroup = g => `<section><h2 class="wday-h ${g.c}"><span>${esc(g.t)}</span>${g.s ? `<small>${esc(g.s)}</small>` : ''}<b>${g.items.length}</b></h2><div class="wrows">${g.items.map(dueRow).join('')}</div></section>`;
-// ---------- pagine «Calendario» e «Attività» (se ne possono aggiungere più d'una) ----------
-// Dati: { view, group, due, back, ahead, items, more }. In items: c = completata, a = appuntamento, e = quando sparisce.
+// ---------- pagine «Calendario» e «Attività» ----------
+// Dati: { view, group, due, back, ahead, days, items, more }. In items: c = completata, a = appuntamento, e = quando sparisce.
 /** Colore dell'elenco: classe e variabile. */
 const tinted = x => x.k ? [' tint', ` style="--lc:${safeCss(x.k)}"`] : ['', ''];
 const toneOf = x => x.c ? 'done' : x.a ? (dayDiff(x.d) === 0 ? 'appt today' : 'appt') : x.d ? cls(x.d) : '';
 const isLate = x => !!x.d && !x.c && !x.a && dayDiff(x.d) < 0;
-const live = d => d.items.map(x => d.color === 'due' && x.k ? { ...x, k: '' } : x).filter(x => (!x.a || x.e > Date.now()) && (d.due === 'range' ? dayDiff(x.d) >= -d.back && dayDiff(x.d) <= d.ahead : d.due === 'late' ? isLate(x) : true));
+const live = d => d.items.map(x => d.color === 'due' && x.k ? { ...x, k: '' } : x).filter(x => (!x.a || x.e > Date.now()) && (d.due === 'range' ? dayDiff(x.d) >= -d.back && dayDiff(x.d) <= d.ahead : d.due === 'soon' ? dayDiff(x.d) <= d.days : d.due === 'late' ? isLate(x) : true));
 const longDay = d => parseDay(d).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
 function itemRow(x, withDay) {
   const tone = toneOf(x), when = withDay || isLate(x) ? (x.d ? dayLab(x) : '') : x.h || (x.a ? 'Tutto il giorno' : '');
   const [tc, ts] = tinted(x);
-  return `<div class="wrow ${tone}${tc}"${ts}><div class="wmain"><div class="tt">${x.a ? ic('cal', 'sm') : x.c ? ic('check', 'sm') : x.s ? ic('star', 'sm') : ''}${x.a ? esc(x.t) : mdInline(x.t)}</div><div class="sub">${x.st ? `<b>${esc(x.st)}</b> · ` : ''}${esc([x.up, x.p || x.l].filter(Boolean).join(' › '))}</div></div>
+  return `<div class="wrow ${tone}${tc}"${ts}><div class="wmain"><div class="tt">${isLate(x) ? warn() : ''}${x.a ? ic('cal', 'sm') : x.c ? ic('check', 'sm') : x.s ? ic('star', 'sm') : ''}${x.a ? esc(x.t) : mdInline(x.t)}</div><div class="sub">${x.st ? `<b>${esc(x.st)}</b> · ` : ''}${esc([x.up, x.p || x.l].filter(Boolean).join(' › '))}</div></div>
     <div class="wend">${when ? `<span class="wday ${tone}">${esc(when)}</span>` : ''}${who(x.r)}</div></div>`;
 }
 /** how: day = un gruppo per giorno, due = scadute insieme e poi per giorno, list = elenco, who = assegnatario. */
@@ -289,7 +268,7 @@ function weeksHTML(l, d) {
     const c = add(w, i), iso = isoDay(c), out = c < from || c > to, n = dayDiff(iso);
     const first = iso === isoDay(from) || c.getDate() === 1;
     cells += `<div class="wcell ${out ? 'out' : n === 0 ? 'today' : n < 0 ? 'past' : ''} ${i > 4 ? 'we' : ''}">${out ? '' : `<div class="wnum"><b>${c.getDate()}</b>${n === 0 ? '<span>Oggi</span>' : first ? `<span>${esc(c.toLocaleDateString('it-IT', { month: 'long' }))}</span>` : ''}</div>
-      ${(by.get(iso) || []).map(x => `<div class="wev ${toneOf(x)}${tinted(x)[0]}"${tinted(x)[1]}>${x.h ? `<b>${esc(x.h)}</b> ` : ''}${x.a ? esc(x.t) : mdInline(x.t)}</div>`).join('')}`}</div>`;
+      ${(by.get(iso) || []).map(x => `<div class="wev ${toneOf(x)}${tinted(x)[0]}"${tinted(x)[1]}>${isLate(x) ? warn() : ''}${x.h ? `<b>${esc(x.h)}</b> ` : ''}${x.a ? esc(x.t) : mdInline(x.t)}</div>`).join('')}`}</div>`;
   }
   return `<div class="wcal"><div class="wcalh">${['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica'].map(x => `<span>${x}</span>`).join('')}</div><div class="wcells">${cells}</div></div>`;
 }
@@ -298,21 +277,20 @@ const pageNote = d => {
   return [late && `<b class="late">${plural(late, 'scaduta', 'scadute')}</b>`, open && `${open} da fare`, ap && plural(ap, 'appuntamento', 'appuntamenti'), done && plural(done, 'completata', 'completate'), d.more && `altre ${d.more} non mostrate`].filter(Boolean).join(' · ');
 };
 const noItems = () => empty('Niente da mostrare', 'Nessuna attività corrisponde ai filtri di questa pagina.');
+const cards = d => d.busy ? d.items.filter(p => p.due.some(within(d.days))) : d.items;
+/** Copia fatta da un'app non ancora aggiornata alla 3.36.0: le due pagine fisse diventano pagine normali. */
+function upgrade(p, s) {
+  if (p.id === 'projects') return { ...p, id: 'proj', key: 'projects', data: { days: s.days, items: p.data } };
+  if (p.id === 'due') return { ...p, id: 'list', key: 'due', title: 'Attività in scadenza', data: { group: 'due', color: 'list', due: 'soon', days: s.days, items: p.data } };
+  return p;
+}
 const VIEWS = {
   cal: { title: 'Calendario', note: pageNote, html: d => { const l = live(d); return d.view === 'grid' ? weeksHTML(l, d) : l.length ? listHTML(l, 'day') : noItems(); } },
   list: { title: 'Attività', note: pageNote, html: d => { const l = live(d); return l.length ? listHTML(l, d.group) : noItems(); } },
-  projects: {
+  proj: {
     title: 'Progetti',
-    note: d => plural(d.length, 'progetto', 'progetti'),
-    html: (d, days) => d.length ? `<div class="wgrid n${d.length}">${d.map(p => projCard(p, days)).join('')}</div>` : empty('Nessun progetto da mostrare', 'Scegli gli stati dei progetti in ZNoteKeeper, sezione Bacheche.'),
-  },
-  due: {
-    title: 'Attività in scadenza',
-    note: (d, days) => {
-      const l = d.filter(within(days)), late = l.filter(x => dayDiff(x.d) < 0).length, now = l.filter(x => dayDiff(x.d) === 0).length, next = l.length - late - now;
-      return [late && `<b class="late">${plural(late, 'scaduta', 'scadute')}</b>`, now && `<b class="today">${now} oggi</b>`, next && (days === 1 ? `${next} domani` : `${next} nei prossimi ${days} giorni`)].filter(Boolean).join(' · ');
-    },
-    html: (d, days) => { const l = d.filter(within(days)); return l.length ? `<div class="wdue">${dueGroups(l).map(dueGroup).join('')}</div>` : empty('Nessuna attività in scadenza', days ? `Niente di scaduto e niente ${days === 1 ? 'fino a domani' : `nei prossimi ${days} giorni`}.` : 'Niente di scaduto e niente per oggi.'); },
+    note: d => plural(cards(d).length, 'progetto', 'progetti'),
+    html: d => { const l = cards(d); return l.length ? `<div class="wgrid n${l.length}">${l.map(p => projCard(p, d.days)).join('')}</div>` : empty('Nessun progetto da mostrare', 'Nessun progetto corrisponde ai filtri di questa pagina.'); },
   },
 };
 
@@ -365,11 +343,12 @@ function build() {
   baseTheme = ['dark', 'light'].includes(s.theme) ? s.theme : '';
   w.list = [];
   // Quando sparisce il prossimo appuntamento concluso.
-  w.gone = Math.min(Infinity, ...s.pages.flatMap(p => (p.data.items || []).filter(x => x.a && x.e > Date.now()).map(x => x.e)));
-  for (const p of s.pages) {
+  const pages = s.pages.map(p => upgrade(p, s));
+  w.gone = Math.min(Infinity, ...pages.flatMap(p => (p.data.items || []).filter(x => x.a && x.e > Date.now()).map(x => x.e)));
+  for (const p of pages) {
     const v = VIEWS[p.id];
     if (!v) continue;
-    w.list.push({ id: p.key || p.id, html: v.html(p.data, s.days), sec: Math.max(3, +p.sec || 20), title: p.title || v.title, note: v.note(p.data, s.days) });
+    w.list.push({ id: p.key || p.id, html: v.html(p.data), sec: Math.max(3, +p.sec || 20), title: p.title || v.title, note: v.note(p.data) });
   }
   if (!w.list.length) { wait('Nessuna pagina da mostrare', 'Scegli le pagine in ZNoteKeeper, sezione Bacheche.'); return; }
   if (!$('.wtop', root)) {

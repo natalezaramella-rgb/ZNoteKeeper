@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.35.0
+Stable tag: 3.36.0
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -205,13 +205,19 @@ Dal menu ⋯ di un diario: «Condividi con un link…». Chi ha il link apre il 
 
 == Bacheca per monitor ==
 
+Dalla 3.36.0 tutte le pagine sono dello stesso genere: se ne mettono quante si vuole (fino a 22), di tre tipi, ognuna con titolo, secondi e filtri propri, e si ordinano con le frecce. Nella bacheca restano solo nome, PIN, monitor, tema, aggiornamento ed elenco delle pagine.
+* Progetti: filtri per titolo, stato, tag, responsabile e campi a scelta; nelle schede le attività scadute e dei prossimi N giorni, per stato e tag; a scelta solo i progetti che ne hanno.
+* Attività: tra le scadenze c'è anche «Scadute, più i prossimi giorni».
+* Le attività scadute hanno un'icona di avviso.
+* Le bacheche di prima si convertono da sole: «Progetti» e «Attività in scadenza» diventano due pagine normali con gli stessi filtri. Se qualche elenco era escluso, un elenco creato dopo va spuntato a mano.
+
 Dalla 3.35.0 le bacheche si gestiscono nella sezione «Bacheche» del menu principale (su telefono in Altro), non più in Impostazioni. Su telefono la barra in basso non lampeggia più quando si arriva in fondo a una pagina lunga.
 
-Dalla 3.34.0 a ogni bacheca si aggiungono quante pagine si vuole (fino a 20) di due tipi, ognuna con titolo, secondi e filtri propri: Bacheche › bacheca › Pagine e rotazione.
+Dalla 3.34.0 a ogni bacheca si aggiungono quante pagine si vuole di due tipi, ognuna con titolo, secondi e filtri propri: Bacheche › bacheca › Pagine e rotazione.
 * Calendario: attività con data e appuntamenti dei calendari collegati, da N giorni fa a M giorni avanti (predefinito 5 e 15), a settimane o giorno per giorno.
 * Attività: elenco raggruppato per scadenza, elenco o assegnatario; scadenza qualsiasi, in un intervallo di giorni, già passata o assente.
-* Colori (dalla 3.35.0): attività e appuntamenti prendono il colore del loro elenco, quello scelto in Attività dal menu ⋮; le scadute hanno in più il bordo rosso. In alternativa i colori seguono la scadenza. In «Attività in scadenza» il colore dell'elenco è una striscia a sinistra.
-* Filtri di entrambe: parole nel titolo, elenchi, tag, assegnatari, progetto, stato, stella. Le completate si possono mostrare solo con un intervallo di date. I filtri generali della bacheca valgono solo per Progetti e Attività in scadenza.
+* Colori (dalla 3.35.0): attività e appuntamenti prendono il colore del loro elenco, quello scelto in Attività dal menu ⋮; le scadute hanno in più il bordo rosso. In alternativa i colori seguono la scadenza.
+* Filtri di entrambe: parole nel titolo, elenchi, tag, assegnatari, progetto, stato, stella. Le completate si possono mostrare solo con un intervallo di date.
 * Gli appuntamenti spariscono dal monitor 4 ore dopo la fine anche ad app chiusa. Non hanno tag, assegnatario, progetto né stella: con uno di questi filtri non compaiono. Al massimo 500 righe per pagina.
 
 Dalla 3.32.0 le bacheche possono essere più di una (sezione Bacheche, fino a 12), ognuna con nome, PIN, scadenza, pagine, filtri, tempi e tema propri. «Duplica» copia le impostazioni.

@@ -123,7 +123,7 @@ function saveFields(list) {
   store.update('settings', d => { d.projFields = list; });
   return true;
 }
-const choiceFields = () => fields().filter(f => f.type === 'scelta');
+export const choiceFields = () => fields().filter(f => f.type === 'scelta');
 export function laneField() {
   const ch = choiceFields();
   return ch.find(f => f.id === store.settings().projLaneBy) || ch[0] || null;
