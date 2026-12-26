@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.34.0
+Stable tag: 3.35.0
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -205,19 +205,22 @@ Dal menu ⋯ di un diario: «Condividi con un link…». Chi ha il link apre il 
 
 == Bacheca per monitor ==
 
-Dalla 3.34.0 a ogni bacheca si aggiungono quante pagine si vuole (fino a 20) di due tipi, ognuna con titolo, secondi e filtri propri: Impostazioni › Bacheche › bacheca › Pagine e rotazione.
+Dalla 3.35.0 le bacheche si gestiscono nella sezione «Bacheche» del menu principale (su telefono in Altro), non più in Impostazioni. Su telefono la barra in basso non lampeggia più quando si arriva in fondo a una pagina lunga.
+
+Dalla 3.34.0 a ogni bacheca si aggiungono quante pagine si vuole (fino a 20) di due tipi, ognuna con titolo, secondi e filtri propri: Bacheche › bacheca › Pagine e rotazione.
 * Calendario: attività con data e appuntamenti dei calendari collegati, da N giorni fa a M giorni avanti (predefinito 5 e 15), a settimane o giorno per giorno.
 * Attività: elenco raggruppato per scadenza, elenco o assegnatario; scadenza qualsiasi, in un intervallo di giorni, già passata o assente.
+* Colori (dalla 3.35.0): attività e appuntamenti prendono il colore del loro elenco, quello scelto in Attività dal menu ⋮; le scadute hanno in più il bordo rosso. In alternativa i colori seguono la scadenza. In «Attività in scadenza» il colore dell'elenco è una striscia a sinistra.
 * Filtri di entrambe: parole nel titolo, elenchi, tag, assegnatari, progetto, stato, stella. Le completate si possono mostrare solo con un intervallo di date. I filtri generali della bacheca valgono solo per Progetti e Attività in scadenza.
 * Gli appuntamenti spariscono dal monitor 4 ore dopo la fine anche ad app chiusa. Non hanno tag, assegnatario, progetto né stella: con uno di questi filtri non compaiono. Al massimo 500 righe per pagina.
 
-Dalla 3.32.0 le bacheche possono essere più di una (Impostazioni › Bacheche, fino a 12), ognuna con nome, PIN, scadenza, pagine, filtri, tempi e tema propri. «Duplica» copia le impostazioni.
+Dalla 3.32.0 le bacheche possono essere più di una (sezione Bacheche, fino a 12), ognuna con nome, PIN, scadenza, pagine, filtri, tempi e tema propri. «Duplica» copia le impostazioni.
 * Tutti i monitor aprono lo stesso indirizzo, /znotekeeper/bacheca/, che mostra un QR code. Inquadrandolo con il telefono si controlla il codice di 4 caratteri, si sceglie la bacheca e si scrive il PIN: la bacheca parte sul monitor. Alla scadenza del PIN il monitor torna al QR code; il PIN va prima rinnovato in ZNoteKeeper. Da un touch si può anche scrivere il PIN sul monitor.
 * Il PIN non arriva né al sito né al monitor: il telefono apre la chiave della bacheca e la chiude per la chiave usa e getta del monitor, la cui impronta è nel QR code. Il QR code vale 10 minuti e si rinnova da solo.
 * I nomi delle bacheche in elenco si leggono prima del PIN, da chiunque apra l'indirizzo: togliendo «Mostra nell'elenco del telefono» il nome sparisce dal sito e la bacheca si apre solo con il suo indirizzo diretto. Chi vede l'elenco può anche far scattare l'attesa per i PIN sbagliati; i monitor già collegati non ne risentono.
 * Più monitor sullo stesso PC con l'indirizzo unico: serve un profilo del browser per ogni schermo, perché le finestre dello stesso profilo condividono la bacheca.
 
-Dalla 3.29.0, da Impostazioni › Bacheche: una pagina per un monitor full HD (/znotekeeper/bacheca/<codice>) che si apre con un PIN di 8 cifre, senza utente e password.
+Dalla 3.29.0: una pagina per un monitor full HD (/znotekeeper/bacheca/<codice>) che si apre con un PIN di 8 cifre, senza utente e password.
 * Pagine a rotazione, ognuna con i suoi secondi: Progetti (responsabile, ultimo stato, attività in scadenza) e Attività in scadenza (scadute, di oggi e dei prossimi N giorni, raggruppate per giorno). I secondi valgono per una schermata: una pagina più lunga scorre da sola e dura in proporzione. Si scelgono gli stati dei progetti e delle attività, i tag e ogni quanti secondi il monitor aggiorna i dati. Sul monitor: frecce per cambiare pagina, spazio per fermare, F per lo schermo intero, T per il tema chiaro o scuro (solo su quel monitor; il tema predefinito è in Impostazioni).
 * Dalla 3.31.0 un tocco (o la rotella) ferma la pagina e si scorre col dito; in basso a destra compaiono Riprendi, che riparte da lì, e Cambia, che passa alla pagina dopo restando ferma. Dopo 5 minuti senza tocchi riparte da sola.
 * Dalla 3.31.0 schede e righe sono più grandi, e crescono ancora quando le attività sono poche. Con un sito scuro i colori restano leggibili anche su un dispositivo in modalità chiara.

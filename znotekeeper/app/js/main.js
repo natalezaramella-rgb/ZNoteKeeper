@@ -100,6 +100,7 @@ function shell() {
       <button data-nav="vault" class="navx"><span class="pill">${ic('key')}</span><span class="nl">I miei secrets</span><span class="ns">Secrets</span></button>
       <button data-nav="secrets" class="navx"><span class="pill">${ic('shield')}</span><span class="nl">Foglio segreto</span><span class="ns">Foglio</span></button>
       <button data-nav="access" class="navx"><span class="pill">${ic('mail')}</span><span class="nl">Secrets clienti</span><span class="ns">Clienti</span></button>
+      <button data-nav="boards" class="navx"><span class="pill">${ic('board')}</span>Bacheche</button>
       <button data-nav="search"><span class="pill">${ic('search')}</span>Cerca</button>
       <button data-nav="settings" class="navx"><span class="pill">${ic('sliders')}</span>Impostazioni</button>
       <button data-nav="more" class="navmore" aria-label="Altre sezioni"><span class="pill">${ic('more')}</span>Altro</button>
@@ -122,7 +123,7 @@ function shell() {
     if (b.dataset.nav === 'theme') return settings.toggleTheme();
     if (b.dataset.nav === 'more') return moreMenu();
     const same = app.R.view === b.dataset.nav;
-    go({ view: b.dataset.nav, page: same ? null : app.R.page, task: same ? null : app.R.task, acc: same ? null : app.R.acc, vent: same ? null : app.R.vent, proj: same ? null : app.R.proj, meet: same ? null : app.R.meet, cid: same ? null : app.R.cid, sver: null }, { replace: true });
+    go({ view: b.dataset.nav, page: same ? null : app.R.page, task: same ? null : app.R.task, acc: same ? null : app.R.acc, vent: same ? null : app.R.vent, proj: same ? null : app.R.proj, meet: same ? null : app.R.meet, cid: same ? null : app.R.cid, bd: same ? null : app.R.bd, bdp: null, sver: null }, { replace: true });
   });
 }
 
@@ -133,15 +134,16 @@ async function moreMenu() {
     { label: 'I miei secrets', icon: 'key', value: 'vault' },
     { label: 'Foglio segreto', icon: 'shield', value: 'secrets', hint: secrets.dirty() ? 'Modifiche non salvate' : '' },
     { label: 'Secrets clienti', icon: 'mail', value: 'access' },
+    { label: 'Bacheche', icon: 'board', value: 'boards' },
     { label: 'Impostazioni', icon: 'sliders', value: 'settings' },
     settings.isDark() ? { label: 'Tema chiaro', icon: 'sun', value: 'theme' } : { label: 'Tema scuro', icon: 'moon', value: 'theme' },
     { sep: true },
     { label: 'Blocca', icon: 'lock', value: 'lock' },
-  ], { current: ['vault', 'access', 'secrets', 'settings'].includes(v) ? v : null });
+  ], { current: ['vault', 'access', 'secrets', 'boards', 'settings'].includes(v) ? v : null });
   if (!a) return;
   if (a === 'lock') { app.lock(); return; }
   if (a === 'theme') { settings.toggleTheme(); return; }
-  go({ view: a, page: null, task: null, acc: null, vent: null, sver: null, proj: null, meet: null, cid: null }, { replace: true });
+  go({ view: a, page: null, task: null, acc: null, vent: null, sver: null, proj: null, meet: null, cid: null, bd: null, bdp: null }, { replace: true });
 }
 
 function message(title, html) {
@@ -396,6 +398,7 @@ app.lock = async (expired = false, { auto = false } = {}) => {
   notes.flush(); tasks.flush(); projects.flush(); meet.flush();
   secrets.forget();
   vault.forget();
+  board.leave();
   closeOverlay();
   if (!expired) api('POST', 'lock', {}, { quiet: true }).catch(() => {});
   setSession(null);
@@ -435,6 +438,7 @@ function buildScreens() {
     <section class="screen" id="sMain" data-pane="smain"></section>
     <section class="screen" id="sVer" data-pane="sver"></section>
     <section class="screen" id="sSearch" data-pane="search"></section>
+    <section class="screen" id="bMain" data-pane="boards"></section>
     <section class="screen" id="sSettings" data-pane="settings"></section>
     <section class="screen" id="cMain" data-pane="crm"></section>
     <section class="screen" id="zLock" data-pane="zlock"></section>
@@ -519,7 +523,7 @@ export function render() {
   root.classList.toggle('desk', desk);
   for (const p of Object.values(panes)) p.hidden = true;
   const nav = R.view;
-  const inMore = ['vault', 'access', 'secrets', 'settings'].includes(nav);
+  const inMore = ['vault', 'access', 'secrets', 'boards', 'settings'].includes(nav);
   $$('#nav [data-nav]').forEach(b => b.setAttribute('aria-current', String(b.dataset.nav === nav || (b.dataset.nav === 'more' && inMore))));
   if (desk) { const cur = $('#nav [aria-current="true"]'); if (cur && nav !== lastRendered.view) cur.scrollIntoView({ block: 'nearest' }); }
   requestAnimationFrame(navArrows);
@@ -541,6 +545,7 @@ export function render() {
   if (R.view !== 'meetings' || zLocked) meet.renderDetail(null);
   const unfoldBtn = fold.list ? '<br><br><button class="btn ghost small" data-unfold="list">Mostra l\'elenco</button>' : '';
   if (R.view === 'crm' && !crm.enabled()) R.view = 'tasks';
+  if (R.view !== 'boards') board.leave();
   if (R.view !== 'crm') root.classList.remove('in-crm');
   if (zLocked) {
     notes.renderPage(null); tasks.renderDetail(null);
@@ -583,7 +588,7 @@ export function render() {
     // Elenco (o filtri) a sinistra, richiudibile; a destra il progetto aperto, oppure il Kanban con il dettaglio di lato.
     notes.renderPage(null); tasks.renderDetail(null);
     const pid = R.proj && store.alive(store.get(R.proj)) ? R.proj : null;
-    const board = projects.viewMode() === 'board';
+    const kanban = projects.viewMode() === 'board';
     if (desk) {
       if (pid && projects.isFull()) {
         // Progetto a finestra intera: niente elenco né Kanban dei progetti, solo il dettaglio (con il Kanban delle azioni).
@@ -591,7 +596,7 @@ export function render() {
         mainPane(panes.pdetail, NAVW); panes.pdetail.classList.add('pane-pdetail', 'pfull'); projects.renderDetail(panes.pdetail, pid);
       } else {
       const x = columns('projects', fold, [{ k: 'list', el: panes.plist, cls: 'pane-list pane-pside', w: 340, render: projects.renderSide }]);
-      if (board) {
+      if (kanban) {
         mainPane(panes.pboard, x); panes.pboard.classList.add('pane-board', 'pane-pboard'); projects.renderBoard(panes.pboard);
         panes.pboard.classList.toggle('has-drawer', !!pid);
         if (pid) { setPane(panes.pdetail, 'pane-drawer pane-pdetail'); projects.renderDetail(panes.pdetail, pid); } else projects.renderDetail(null);
@@ -663,6 +668,9 @@ export function render() {
   } else if (R.view === 'search') {
     notes.renderPage(null); tasks.renderDetail(null);
     setPane(panes.search, 'has-nav pane-full'); search.render(panes.search);
+  } else if (R.view === 'boards') {
+    notes.renderPage(null); tasks.renderDetail(null);
+    setPane(panes.boards, 'has-nav pane-full'); board.render(panes.boards);
   } else if (R.view === 'settings') {
     notes.renderPage(null); tasks.renderDetail(null);
     setPane(panes.settings, 'has-nav pane-full'); settings.render(panes.settings);
@@ -679,7 +687,7 @@ function go(patch, { replace = false } = {}) {
   const prev = { ...app.R };
   Object.assign(app.R, patch);
   const R = app.R;
-  const deeper = (R.page && R.page !== prev.page) || (R.task && R.task !== prev.task) || (R.proj && R.proj !== prev.proj) || (R.meet && R.meet !== prev.meet) || (R.cid && R.cid !== prev.cid) || (R.view === 'crm' && prev.view === 'crm' && R.cv !== prev.cv) || (R.acc && R.acc !== prev.acc) || (R.vent && R.vent !== prev.vent) || (R.sver && R.sver !== prev.sver);
+  const deeper = (R.page && R.page !== prev.page) || (R.task && R.task !== prev.task) || (R.proj && R.proj !== prev.proj) || (R.meet && R.meet !== prev.meet) || (R.cid && R.cid !== prev.cid) || (R.view === 'crm' && prev.view === 'crm' && R.cv !== prev.cv) || (R.acc && R.acc !== prev.acc) || (R.vent && R.vent !== prev.vent) || (R.sver && R.sver !== prev.sver) || (R.bd && R.bd !== prev.bd) || (R.bdp && R.bdp !== prev.bdp);
   if (!mq.matches && deeper && !replace) history.pushState({ znk: { ...R } }, '');
   else history.replaceState({ znk: { ...R } }, '');
   const st = store.settings();
@@ -714,7 +722,7 @@ window.addEventListener('popstate', e => {
   const st = e.state && e.state.znk;
   notes.flush(); tasks.flush(); access.flush(); projects.flush(); meet.flush();
   if (st) Object.assign(app.R, st);
-  else Object.assign(app.R, { page: null, task: null, acc: null, vent: null, sver: null, proj: null, meet: null, cid: null });
+  else Object.assign(app.R, { page: null, task: null, acc: null, vent: null, sver: null, proj: null, meet: null, cid: null, bd: null, bdp: null });
   render();
 });
 mq.addEventListener('change', () => render());
@@ -742,7 +750,7 @@ document.addEventListener('keydown', e => {
     if (['1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(k)) { e.preventDefault(); go({ view: ['tasks', 'notes', 'vault', 'secrets', 'access', 'search', 'settings', 'projects', 'meetings'][+k - 1] }); return; }
   }
   if (k === 'escape' && !isOverlayOpen() && !typing) {
-    if (app.R.view === 'crm' && app.R.cid) go({ cid: null }); else if (app.R.page) go({ page: null }); else if (app.R.task) go({ task: null }); else if (app.R.proj && app.R.view === 'projects') go({ proj: null }); else if (app.R.meet && app.R.view === 'meetings') go({ meet: null }); else if (app.R.acc) go({ acc: null }); else if (app.R.vent && app.R.vent !== 'new') go({ vent: null }); else if (app.R.sver) go({ sver: null });
+    if (app.R.view === 'crm' && app.R.cid) go({ cid: null }); else if (app.R.view === 'boards') { if (app.R.bdp) go({ bdp: null }); else if (app.R.bd) go({ bd: null }); } else if (app.R.page) go({ page: null }); else if (app.R.task) go({ task: null }); else if (app.R.proj && app.R.view === 'projects') go({ proj: null }); else if (app.R.meet && app.R.view === 'meetings') go({ meet: null }); else if (app.R.acc) go({ acc: null }); else if (app.R.vent && app.R.vent !== 'new') go({ vent: null }); else if (app.R.sver) go({ sver: null });
   }
 });
 
@@ -758,7 +766,8 @@ document.addEventListener('scroll', e => {
   lastY.set(t, y);
   if (y < 24) root.classList.remove('chrome-hidden');
   else if (y > p + 8) root.classList.add('chrome-hidden');
-  else if (y < p - 8) root.classList.remove('chrome-hidden');
+  // In fondo alla pagina la barra che sparisce allunga lo schermo e sposta lo scorrimento da sola: non è un gesto.
+  else if (y < p - 8 && y + t.clientHeight < t.scrollHeight - 2) root.classList.remove('chrome-hidden');
 }, true);
 const isTyping = el => !!(el && el.closest && el.closest('input:not([type=checkbox]):not([type=radio]):not([type=button]),textarea,[contenteditable=true],.etools'));
 let typingT = null;

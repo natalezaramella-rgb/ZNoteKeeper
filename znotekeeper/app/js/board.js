@@ -1,10 +1,12 @@
 // Bacheche per monitor (3.29.0, più di una dalla 3.32.0): lato proprietario.
 // - Crea le bacheche; per ognuna sceglie nome, PIN, scadenza, pagine, secondi e giorni (tutto nelle impostazioni cifrate).
+//   Dalla 3.35.0 si gestiscono nella sezione «Bacheche» del menu, non più in Impostazioni.
 // - Per ogni bacheca prepara la copia con i soli dati che mostra, la cifra con la sua chiave e la manda al sito.
 // - Pagine «Calendario» e «Attività» (3.34.0): se ne aggiungono quante servono, ognuna con nome e filtri propri (cfg.extra).
 // Per aggiungere una pagina fissa: una voce in PAGES qui (con i dati che servono) e una in board/board-view.js (come si disegna).
 import { ic } from './icons.js';
-import { $, $$, esc, sheet, closeOverlay, confirmDialog, toast, fmtWhen, isoDay, today, pad } from './ui.js';
+import { app } from './ctx.js';
+import { $, $$, esc, confirmDialog, toast, fmtWhen, isoDay, today, pad } from './ui.js';
 import * as store from './store.js';
 import { S } from './store.js';
 import { api } from './api.js';
@@ -13,6 +15,7 @@ import { ME, AST, actState } from './meet.js';
 import { projTagsOf } from './tags.js';
 import { taskTagsOf } from './md.js';
 import { uuid } from './crypto.js';
+import { laneColor } from './tasks.js';
 import * as cals from './calfeeds.js';
 import { newCode, newPin, newKey, okPin, weakPin, sha, fromPin, importK, sealK, sealData } from './boardkey.js';
 
@@ -53,7 +56,7 @@ function extraOf(x) {
   const type = x.type === 'cal' ? 'cal' : 'list';
   return {
     id: String(x.id), type, on: x.on !== false, name: x.name || TYPES[type].label, sec: num(x.sec, TYPES[type].sec, 3, 3600),
-    view: pick(x.view, ['grid', 'days']), group: pick(x.group, ['due', 'list', 'who']),
+    view: pick(x.view, ['grid', 'days']), group: pick(x.group, ['due', 'list', 'who']), color: pick(x.color, ['list', 'due']),
     due: type === 'cal' ? 'range' : pick(x.due, ['any', 'range', 'late', 'none']), back: num(x.back, 5, 0, 90), ahead: num(x.ahead, 15, 0, 180),
     text: String(x.text || ''), lists: list(x.lists), tags: list(x.tags), who: list(x.who), proj: x.proj || '', star: !!x.star,
     acts: Array.isArray(x.acts) ? x.acts : OPEN_ST.map(([k]) => k), done: !!x.done, appts: x.appts === undefined ? type === 'cal' : !!x.appts,
@@ -130,7 +133,9 @@ function* rows(done = false) {
     yield { t, up, l, p, st: taskState(up || t), d: own ? t.d.due.date : '', h: (own && t.d.due.time) || '', resp: (t.d.resp || []).length ? t.d.resp : (up && up.d.resp) || [], tags: [taskTagsOf(t.d), up ? taskTagsOf(up.d) : [], act ? actTags(act) : [], p ? projTagsOf(p) : []] };
   }
 }
-const item = x => ({ t: x.t.d.title || 'Senza titolo', d: x.d, h: x.h, l: x.l.d.title || '', p: x.p ? x.p.d.title || '' : '', up: x.up ? x.up.d.title || '' : '', r: x.resp.map(person), s: x.t.d.star ? 1 : 0, st: x.t.completed || x.st === 'todo' ? '' : AST.find(([k]) => k === x.st)[1], ...(x.t.completed ? { c: 1 } : {}) });
+/** Colore dato all'elenco nelle Attività. */
+const tint = l => { const k = laneColor(l); return k ? { k } : {}; };
+const item = x => ({ t: x.t.d.title || 'Senza titolo', d: x.d, h: x.h, l: x.l.d.title || '', p: x.p ? x.p.d.title || '' : '', up: x.up ? x.up.d.title || '' : '', r: x.resp.map(person), s: x.t.d.star ? 1 : 0, st: x.t.completed || x.st === 'todo' ? '' : AST.find(([k]) => k === x.st)[1], ...(x.t.completed ? { c: 1 } : {}), ...tint(x.l) });
 const byDue = (a, b) => (a.d || '9').localeCompare(b.d || '9') || (a.h || '99').localeCompare(b.h || '99') || a.t.localeCompare(b.t, 'it');
 
 function dueData(cfg) {
@@ -161,10 +166,10 @@ function extraData(c) {
     const l = cals.listOfAppt(o);
     if ((c.lists.length && !c.lists.includes(l)) || !hit(o.title)) continue;
     // Uno per ogni giorno che tocca; e = quando sparisce, 4 ore dopo la fine.
-    cals.daysOf(o).forEach((d, i) => { if (d >= from && d <= to) out.push({ t: o.title, d, h: i ? '' : cals.timeOf(o), l: (store.get(l).d.title) || '', a: 1, e: +o.end + cals.KEEP }); });
+    cals.daysOf(o).forEach((d, i) => { if (d >= from && d <= to) out.push({ t: o.title, d, h: i ? '' : cals.timeOf(o), l: (store.get(l).d.title) || '', a: 1, e: +o.end + cals.KEEP, ...tint(store.get(l)) }); });
   }
   out.sort(byDue);
-  return { view: c.type === 'cal' ? c.view : '', group: c.group, due: c.due, back: c.back, ahead: c.ahead, items: out.slice(0, MAX_ITEMS), more: Math.max(0, out.length - MAX_ITEMS) };
+  return { view: c.type === 'cal' ? c.view : '', group: c.group, color: c.color, due: c.due, back: c.back, ahead: c.ahead, items: out.slice(0, MAX_ITEMS), more: Math.max(0, out.length - MAX_ITEMS) };
 }
 
 function snapshot(b) {
@@ -219,17 +224,12 @@ export function init() {
   document.addEventListener('visibilitychange', () => { if (document.hidden && changeT) { clearTimeout(changeT); changeT = null; publish(); } });
 }
 
-// ---------- Impostazioni ----------
+// ---------- sezione «Bacheche» ----------
 const dmy = iso => { const d = new Date(iso); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} alle ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const isExp = b => !!b.exp && new Date(b.exp) <= new Date();
-export function settingsHTML() {
-  const l = boards(), ex = l.filter(isExp).length;
-  const hint = !l.length ? 'Spente. Pagine da tenere aperte su uno o più monitor: mostrano a rotazione progetti e attività in scadenza e si aprono con un PIN di 8 cifre, senza utente e password.'
-    : `${l.length === 1 ? 'Una bacheca attiva' : `${l.length} bacheche attive`}: ${esc(l.map(b => b.name).join(', '))}.${ex ? ` <b>${ex === 1 ? 'Un PIN è scaduto' : `${ex} PIN sono scaduti`}</b>: finché non lo rinnovi la bacheca non si apre.` : ''}`;
-  return `<div class="srow">${ic('board')}<div class="grow"><div class="lab">Bacheche per monitor</div><div class="hint">${hint}</div></div><button class="btn ${l.length ? 'ghost' : 'primary'} small needs-net" data-a="board">${l.length ? 'Gestisci' : 'Attiva'}</button></div>`;
-}
 
-let D = null; // { el, all: { bid: info }, generic, view: 'list' | 'new' | bid, page: pagina aggiunta aperta, from, show }
+// Dove si è lo dice app.R: bd = 'new' o codice della bacheca (niente = elenco), bdp = pagina aggiunta aperta. Così vale il tasto indietro.
+let D = null; // { el, all: { bid: info }, generic, ok: dati arrivati, view: 'list' | 'new' | bid, page, from, show }
 
 /** Crea una bacheca (bid vuoto) o cambia il PIN di una che c'è già. */
 async function setPin(bid, pin, days, extra = {}) {
@@ -260,15 +260,19 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const full = u => new URL(u, location.href).href;
 const urlRow = (u, label) => `<div class="nbs-row"><input class="field-in" readonly value="${esc(full(u))}" aria-label="${label}"><button class="btn ghost small" data-copy="${esc(full(u))}">${ic('copy', 'sm')}Copia</button><a class="btn ghost small" href="${esc(full(u))}" target="_blank" rel="noopener">Apri</a></div>`;
 
+/** Elenco delle bacheche: colonna a sinistra su PC, prima schermata su telefono. */
+function listHTML() {
+  return `<h4>Le tue bacheche</h4>
+    ${boards().map(b => { const i = D.all[b.bid]; return `<button type="button" class="bitem" data-open="${esc(b.bid)}" aria-current="${D.view === b.bid}"><span class="grow"><b>${esc(b.name)}</b><small>${!i ? '<span class="bad">Non è più sul sito: aprila per riattivarla</span>' : `${i.expired ? '<span class="bad">PIN scaduto</span>' : `PIN fino al ${esc(dmy(i.exp_at))}`} · ${i.monitors ? plural(i.monitors, 'monitor collegato', 'monitor collegati') : 'nessun monitor'}${i.name ? '' : ' · non in elenco'}`}</small></span>${ic('fwd', 'sm')}</button>`; }).join('')}
+    <button type="button" class="btn ghost" data-a="new">${ic('plus', 'sm')}Nuova bacheca</button>`;
+}
 function paintList(box) {
-  const l = boards();
   box.innerHTML = `
-    <div class="nbs-lab"><b>Indirizzo per tutti i monitor</b><small>Aprilo su ogni monitor: mostra un QR code. Inquadralo con il telefono, scegli la bacheca e scrivi il PIN. Quando il PIN scade, il monitor torna al QR code.</small></div>
+    <h4>Indirizzo per tutti i monitor</h4>
+    <p class="small muted">Aprilo su ogni monitor: mostra un QR code. Inquadralo con il telefono, scegli la bacheca e scrivi il PIN. Quando il PIN scade, il monitor torna al QR code.</p>
     ${urlRow(D.generic, 'Indirizzo per tutti i monitor')}
-    <h4>Le tue bacheche</h4>
-    ${l.map(b => { const i = D.all[b.bid]; return `<button type="button" class="bitem" data-open="${esc(b.bid)}"><span class="grow"><b>${esc(b.name)}</b><small>${!i ? '<span class="bad">Non è più sul sito: aprila per riattivarla</span>' : `${i.expired ? '<span class="bad">PIN scaduto</span>' : `PIN fino al ${esc(dmy(i.exp_at))}`} · ${i.monitors ? plural(i.monitors, 'monitor collegato', 'monitor collegati') : 'nessun monitor'}${i.name ? '' : ' · non in elenco'}`}</small></span>${ic('fwd', 'sm')}</button>`; }).join('')}
     <div class="err" role="alert"></div>
-    <div class="row-end"><button class="btn ghost" data-a="new">${ic('plus', 'sm')}Nuova bacheca</button><button class="btn primary" data-close>Fatto</button></div>`;
+    ${app.desk ? '<p class="small muted">Scegli una bacheca a sinistra per cambiare PIN, pagine e filtri.</p>' : listHTML()}`;
 }
 
 function paintNew(box) {
@@ -281,7 +285,7 @@ function paintNew(box) {
       <div class="bgrid"><div><label class="flab" for="bPin">PIN</label><div class="nbs-row">${pinIn(newPin())}<button type="button" class="btn ghost small" data-a="gen">Altro</button></div></div>
       <div><label class="flab" for="bDays">Scade dopo (giorni)</label><input class="field-in" id="bDays" type="number" min="1" max="3650" value="${from && D.all[from.bid] ? D.all[from.bid].days : 30}"></div></div>
       <div class="err" role="alert"></div>
-      <div class="row-end">${first ? '<button type="button" class="btn ghost" data-close>Annulla</button>' : '<button type="button" class="btn ghost" data-a="back">Annulla</button>'}<button class="btn primary">Crea la bacheca</button></div></form>`;
+      <div class="row-end">${first ? '' : '<button type="button" class="btn ghost" data-a="back">Annulla</button>'}<button class="btn primary">Crea la bacheca</button></div></form>`;
 }
 
 const tagRow = (attr, all, on) => all.length ? `<div class="bchks btags">${all.map(t => chk(`${attr}="${esc(t)}"`, on.includes(t), '#' + esc(t))).join('')}</div>` : '<p class="small muted">Nessun tag in uso.</p>';
@@ -321,6 +325,8 @@ function paintPage(box, x) {
       ${chk('data-x="done"', x.done, 'Mostra anche le attività completate')}
       ${chk('data-x="appts"', x.appts, `Mostra anche gli appuntamenti dei calendari collegati<small>Titolo e ora si leggono sul monitor. Spariscono 4 ore dopo la fine. Con un filtro per tag, assegnatario, progetto o stella non compaiono, perché non ne hanno.</small>`)}` : ''}
     ${cal ? '' : `<div class="bline"><b>Raggruppa per</b>${sel('group', [['due', 'Scadenza'], ['list', 'Elenco'], ['who', 'Assegnatario']], 'Raggruppa per')}</div>`}
+    <div class="bline"><b>Colori</b>${sel('color', [['list', 'Quelli degli elenchi di attività'], ['due', 'Secondo la scadenza']], 'Colori')}</div>
+    ${x.color === 'list' ? '<p class="small muted">Il colore di un elenco si sceglie in Attività, dal menu ⋮ dell\'elenco. Quelli senza colore seguono la scadenza.</p>' : ''}
     <h4>Titolo</h4>
     <input class="field-in" data-x="text" maxlength="100" value="${esc(x.text)}" placeholder="Parole che il titolo deve contenere" aria-label="Il titolo contiene">
     <h4>Elenchi</h4>
@@ -342,7 +348,8 @@ function paintOne(box) {
   const states = new Set(c.states || defaultStates());
   const lists = store.all('list').sort(store.bySort), tags = tagOpts(c);
   box.innerHTML = `
-    <button type="button" class="btn ghost small" data-a="back">${ic('back', 'sm')}Tutte le bacheche</button>
+    ${app.desk ? '' : `<button type="button" class="btn ghost small" data-a="back">${ic('back', 'sm')}Tutte le bacheche</button>`}
+    <div class="bcols"><div>
     <div class="bname"><label class="flab" for="bName">Nome</label><input class="field-in" id="bName" maxlength="60" value="${esc(b.name)}"></div>
     ${i ? chk('data-listed', !!i.name, `Mostra nell'elenco del telefono<small>Il nome si legge prima del PIN: chiunque apra l'indirizzo dei monitor lo vede.</small>`) : ''}
     <h4>PIN</h4>
@@ -354,6 +361,8 @@ function paintOne(box) {
     ${i.screens.length ? i.screens.map((x, n) => `<div class="bline bscr"><span class="grow"><b>${esc(x.name || `Monitor ${n + 1}`)}</b> <span class="muted">visto ${esc(fmtWhen(x.seen))}</span></span><button class="btn ghost small" data-kick="${esc(x.id)}">Scollega</button></div>`).join('') : '<p class="small muted">Nessuno. Sul monitor apri l\'indirizzo unico e inquadra il QR code.</p>'}
     ${i.screens.length > 1 ? '<div class="bline"><button class="btn ghost small" data-a="kick">Scollega tutti</button></div>' : ''}
     <details class="bdir"><summary>Indirizzo diretto di questa bacheca</summary><p class="small muted">Apre questa bacheca senza passare dal QR code: il PIN si scrive sul monitor.</p>${urlRow(i.url, 'Indirizzo diretto della bacheca')}</details>` : ''}
+    <div class="bline"><b>Tema</b><select data-c="theme" aria-label="Tema della bacheca">${[['auto', 'Come il sito'], ['dark', 'Scuro'], ['light', 'Chiaro']].map(([v, l]) => `<option value="${v}" ${c.theme === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="small muted">Sul monitor si cambia anche con il pulsante sole/luna o il tasto T, solo per quello schermo.</span></div>
+    </div><div>
     <h4>Pagine e rotazione</h4>
     ${PAGES.map(p => `<div class="bpage">${chk(`data-page="${p.id}"`, c.pages[p.id].on, `<b>${esc(p.label)}</b><small>${esc(p.hint)}</small>`)}<div class="bsec"><input class="field-in bnum" type="number" min="3" max="3600" data-sec="${p.id}" value="${c.pages[p.id].sec}" aria-label="Secondi per ${esc(p.label)}"><span>secondi</span></div></div>`).join('')}
     ${c.extra.map(x => `<div class="bpage">${chk(`data-xon="${esc(x.id)}"`, x.on, `<b>${esc(x.name)}</b><small>${esc(about(x))}</small>`)}<div class="bsec"><button type="button" class="btn ghost small" data-xopen="${esc(x.id)}" aria-label="Modifica la pagina ${esc(x.name)}">Modifica</button><input class="field-in bnum" type="number" min="3" max="3600" data-xsec="${esc(x.id)}" value="${x.sec}" aria-label="Secondi per ${esc(x.name)}"><span>secondi</span></div></div>`).join('')}
@@ -376,19 +385,34 @@ function paintOne(box) {
     <p class="small muted">Senza tag spuntati si vede tutto. Con più tag ne basta uno. Un'attività vale anche con i tag del suo progetto.</p>
     <h4>Elenchi nella pagina «Attività in scadenza»</h4>
     <div class="bchks">${lists.map(l => chk(`data-list="${esc(l.id)}"`, !c.skipLists.includes(l.id), esc(l.d.title || 'Senza titolo'))).join('')}</div>
-    <div class="bline"><b>Tema</b><select data-c="theme" aria-label="Tema della bacheca">${[['auto', 'Come il sito'], ['dark', 'Scuro'], ['light', 'Chiaro']].map(([v, l]) => `<option value="${v}" ${c.theme === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="small muted">Sul monitor si cambia anche con il pulsante sole/luna o il tasto T, solo per quello schermo.</span></div>
     <p class="small muted">Il monitor riceve dati nuovi solo mentre ZNoteKeeper è aperto e sbloccato su un tuo dispositivo: il sito non può leggere le note da solo. Ad app chiusa restano gli ultimi dati, ma «oggi», «domani» e «scaduta» si ricalcolano ogni giorno.</p>
-    <div class="row-end"><button class="btn danger small" data-a="off">Elimina</button><button class="btn ghost small" data-a="dup">${ic('copy', 'sm')}Duplica</button><button class="btn primary" data-a="back">Fatto</button></div>`;
+    </div></div>
+    <div class="row-end"><button class="btn danger small" data-a="off">Elimina</button><button class="btn ghost small" data-a="dup">${ic('copy', 'sm')}Duplica</button></div>`;
 }
 function paint() {
-  if (!D || !D.el.isConnected) return;
+  if (!D || !D.ok || !D.el.isConnected) return;
   const box = $('.bbody', D.el);
   if (!['list', 'new'].includes(D.view) && !boardOf(D.view)) D.view = 'list';
   if (D.view === 'list' && !boards().length) D.view = 'new';
   const x = extraNow();
   if (x) paintPage(box, x); else (D.view === 'list' ? paintList : D.view === 'new' ? paintNew : paintOne)(box);
+  paintSide();
 }
-function go(view, from = '', page = '') { D.view = view; D.from = from; D.page = page; D.show = false; paint(); const sc = D.el.closest('.sheet') || D.el; sc.scrollTop = 0; }
+/** La colonna dell'elenco non ha campi da scrivere: si ridisegna a ogni modifica. */
+function paintSide() {
+  const side = $('.bside', D.el), on = app.desk && boards().length > 0;
+  side.hidden = !on;
+  const h = on ? listHTML() : '';
+  if (D.side !== h) { side.innerHTML = h; D.side = h; }
+}
+function go(view, from = '', page = '') {
+  if (!D) return;
+  const back = app.R.bd === 'new';
+  D.from = from; D.show = false; D.key = '';
+  app.go({ view: 'boards', bd: view === 'list' ? null : view, bdp: page || null }, { replace: back });
+}
+/** Uscendo dalla sezione, o bloccando l'app: PIN e indirizzi non restano nella pagina. */
+export function leave() { if (D) { D.el.remove(); D = null; } }
 const cleanName = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 const fail = m => { const e = D && $('.err', D.el); if (e) e.textContent = m; else toast(m); };
 function readPin() {
@@ -403,20 +427,41 @@ function readDays() {
   return d;
 }
 
-export async function openDialog(onDone, view = 'list') {
-  if (!store.canWrite()) return;
-  const el = sheet(`<h3>${ic('board')} Bacheche per monitor</h3><div class="bbody"><p class="muted">Un attimo…</p></div>`, { wide: true, label: 'Bacheche per monitor', onClose: () => { D = null; if (onDone) onDone(); } });
-  el.classList.add('nbs', 'bdlg');
-  D = { el, all: {}, generic: '', view, page: '', from: '', show: false };
-  let r;
-  try { r = await api('GET', 'board'); } catch (e) { toast(e.message); closeOverlay(); return; }
-  if (!D || D.el !== el) return;
-  D.generic = r.generic;
-  for (const i of r.boards) D.all[i.bid] = i;
-  if (boards().some(b => D.all[b.bid] && D.all[b.bid].exp_at !== b.exp)) await patchAll(l => { for (const b of l) if (D.all[b.bid]) b.exp = D.all[b.bid].exp_at; });
-  if (!D || D.el !== el) return;
+/** Disegna la sezione. A ogni modifica dei dati l'app la richiama: chi sta scrivendo in un campo non viene interrotto. */
+export function render(pane) {
+  if (!D || !D.el.isConnected || !pane.contains(D.el)) {
+    pane.innerHTML = `<div class="topbar"><div class="grow" style="padding-left:10px"><div class="apptitle">Bacheche</div></div></div><div class="scroll"></div>`;
+    const el = document.createElement('div');
+    el.className = 'bdlg nbs bsection';
+    el.innerHTML = '<aside class="bside" hidden></aside><div class="bbody"></div>';
+    $('.scroll', pane).append(el);
+    D = { el, all: {}, generic: '', ok: false, view: 'list', page: '', from: '', show: false, key: '', side: null, desk: app.desk };
+    listen(el);
+    load();
+  }
+  const view = app.R.bd || 'list', page = app.R.bdp || '', key = view + '|' + page + '|' + app.desk;
+  if (D.key === key) { if (D.ok) paintSide(); return; }
+  D.key = key; D.view = view; D.page = page;
   paint();
+  $('.scroll', pane).scrollTop = 0;
+}
+async function load() {
+  const d = D, box = $('.bbody', d.el);
+  const say = (t, btn = true) => { box.innerHTML = `<p class="muted">${esc(t)}</p>${btn ? '<button type="button" class="btn ghost" data-a="retry">Riprova</button>' : ''}`; };
+  if (S.offline || app.readonly) { say('Le bacheche si gestiscono solo con la connessione al sito.'); return; }
+  say('Un attimo…', false);
+  let r;
+  try { r = await api('GET', 'board'); } catch (e) { if (D === d) say(e.message); return; }
+  if (D !== d) return;
+  d.generic = r.generic;
+  for (const i of r.boards) d.all[i.bid] = i;
+  if (boards().some(b => d.all[b.bid] && d.all[b.bid].exp_at !== b.exp)) await patchAll(l => { for (const b of l) if (d.all[b.bid]) b.exp = d.all[b.bid].exp_at; });
+  if (D !== d) return;
+  d.ok = true;
+  paint();
+}
 
+function listen(el) {
   const busy = async (btn, fn) => {
     if (btn) btn.disabled = true;
     try { await fn(); } catch (e) { fail(e.message || String(e)); } finally { if (btn) btn.disabled = false; }
@@ -472,6 +517,7 @@ export async function openDialog(onDone, view = 'list') {
     const t = e.target.closest('[data-a]');
     if (!t) return;
     const a = t.dataset.a;
+    if (a === 'retry') load();
     if (a === 'back') go('list');
     if (a === 'pback') go(bid());
     if (a === 'pdup' && store.canWrite()) { const x = list(boardOf(bid()).cfg.extra).find(y => y.id === D.page); if (x) addExtra(JSON.parse(JSON.stringify(x))); }
@@ -491,9 +537,9 @@ export async function openDialog(onDone, view = 'list') {
     if (a === 'kick') busy(t, async () => { D.all[bid()] = await api('POST', 'board/kick', { bid: bid() }); paint(); toast('Monitor scollegati: per riaprire serve il PIN.'); });
     if (a === 'off') (async () => {
       const id = bid(), b = boardOf(id);
-      if (!await confirmDialog(`Eliminare «${b.name}»?`, 'I suoi monitor si scollegano, e la copia dei dati e le impostazioni di questa bacheca vengono cancellate. Le tue note restano come sono.', { ok: 'Elimina', danger: true })) { openDialog(onDone, id); return; }
-      try { await api('DELETE', 'board', { bid: id }); await patchAll(l => l.filter(x => x.bid !== id)); last.delete(id); toast('Bacheca eliminata.'); } catch (err) { toast(err.message); }
-      if (boards().length) openDialog(onDone); else if (onDone) onDone();
+      if (!await confirmDialog(`Eliminare «${b.name}»?`, 'I suoi monitor si scollegano, e la copia dei dati e le impostazioni di questa bacheca vengono cancellate. Le tue note restano come sono.', { ok: 'Elimina', danger: true })) return;
+      try { await api('DELETE', 'board', { bid: id }); await patchAll(l => l.filter(x => x.bid !== id)); last.delete(id); toast('Bacheca eliminata.'); } catch (err) { toast(err.message); return; }
+      if (D && bid() === id) go('list');
     })();
   });
   el.addEventListener('change', e => {
@@ -528,7 +574,7 @@ export async function openDialog(onDone, view = 'list') {
       patchExtra(x.id, { [k]: v }).then(() => {
         const n = D && extraNow();
         if (!n) return;
-        if (k === 'due') paint(); else { const o = $('.bcount', el); if (o) o.textContent = countText(n); }
+        if (k === 'due' || k === 'color') paint(); else { const o = $('.bcount', el); if (o) o.textContent = countText(n); }
       });
     }
     else if (ds.sec) { t.value = num(t.value, cfg().pages[ds.sec].sec, 3, 3600); page(ds.sec, { sec: +t.value }); }

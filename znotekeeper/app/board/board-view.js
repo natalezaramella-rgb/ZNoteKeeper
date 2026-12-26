@@ -177,7 +177,7 @@ function askPin(msg = '') {
   const go = async () => {
     if (busy || pin.value.length < 8) return;
     const b = needCode ? code.value.trim().toLowerCase() : CFG.bid;
-    if (b.length !== CODE_LEN) { out.textContent = `Scrivi il codice di ${CODE_LEN} caratteri: è la fine dell'indirizzo in Impostazioni › Bacheche.`; code.focus(); return; }
+    if (b.length !== CODE_LEN) { out.textContent = `Scrivi il codice di ${CODE_LEN} caratteri: è la fine dell'indirizzo diretto, in ZNoteKeeper, sezione Bacheche.`; code.focus(); return; }
     busy = true; pin.disabled = true; out.textContent = 'Controllo il PIN…';
     try {
       const { auth, wrap } = await fromPin(b, pin.value);
@@ -209,7 +209,7 @@ function askPin(msg = '') {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const ini = n => String(n).split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 const hue = n => `var(--s${[...String(n)].reduce((a, c) => a + c.charCodeAt(0), 0) % 6 + 1})`;
-const safeCss = c => /^var\(--[a-z0-9-]+(,\s*#[0-9A-Fa-f]{3,8})?\)$/.test(c || '') ? c : 'var(--muted)';
+const safeCss = c => /^(#[0-9A-Fa-f]{6}|var\(--[a-z0-9-]+(,\s*#[0-9A-Fa-f]{3,8})?\))$/.test(c || '') ? c : 'var(--muted)';
 const who = r => (r || []).length ? `<span class="wwho">${r.slice(0, 2).map(n => `<span class="wav" style="--c:${hue(n)}">${esc(ini(n))}</span>`).join('')}<span class="nm">${esc(r[0])}${r.length > 1 ? ` +${r.length - 1}` : ''}</span></span>` : '';
 const cls = d => { const n = dayDiff(d); return n < 0 ? 'late' : n === 0 ? 'today' : n === 1 ? 'tom' : ''; };
 const dayLab = x => { const n = dayDiff(x.d); return (n < -1 ? `${-n} giorni fa` : fmtDay(x.d)) + (x.h && n >= 0 ? ` ${x.h}` : ''); };
@@ -231,7 +231,7 @@ function projCard(p, days) {
 function dueRow(x) {
   const late = dayDiff(x.d) < 0, when = late ? dayLab(x) : x.h;
   const sub = [x.up, x.p || x.l].filter(Boolean).join(' › ');
-  return `<div class="wrow ${cls(x.d)}"><div class="wmain"><div class="tt">${x.s ? ic('star', 'sm') : ''}${mdInline(x.t)}</div><div class="sub">${x.st ? `<b>${esc(x.st)}</b> · ` : ''}${esc(sub)}</div></div>
+  return `<div class="wrow ${cls(x.d)}${x.k ? ' stripe' : ''}"${tinted(x)[1]}><div class="wmain"><div class="tt">${x.s ? ic('star', 'sm') : ''}${mdInline(x.t)}</div><div class="sub">${x.st ? `<b>${esc(x.st)}</b> · ` : ''}${esc(sub)}</div></div>
     <div class="wend">${when ? `<span class="wday ${cls(x.d)}">${esc(when)}</span>` : ''}${who(x.r)}</div></div>`;
 }
 // Scadenze raggruppate: tutte le scadute insieme (ogni riga dice da quando), poi un gruppo per giorno.
@@ -252,13 +252,16 @@ function dueGroups(l) {
 const dueGroup = g => `<section><h2 class="wday-h ${g.c}"><span>${esc(g.t)}</span>${g.s ? `<small>${esc(g.s)}</small>` : ''}<b>${g.items.length}</b></h2><div class="wrows">${g.items.map(dueRow).join('')}</div></section>`;
 // ---------- pagine «Calendario» e «Attività» (se ne possono aggiungere più d'una) ----------
 // Dati: { view, group, due, back, ahead, items, more }. In items: c = completata, a = appuntamento, e = quando sparisce.
+/** Colore dell'elenco: classe e variabile. */
+const tinted = x => x.k ? [' tint', ` style="--lc:${safeCss(x.k)}"`] : ['', ''];
 const toneOf = x => x.c ? 'done' : x.a ? (dayDiff(x.d) === 0 ? 'appt today' : 'appt') : x.d ? cls(x.d) : '';
 const isLate = x => !!x.d && !x.c && !x.a && dayDiff(x.d) < 0;
-const live = d => d.items.filter(x => (!x.a || x.e > Date.now()) && (d.due === 'range' ? dayDiff(x.d) >= -d.back && dayDiff(x.d) <= d.ahead : d.due === 'late' ? isLate(x) : true));
+const live = d => d.items.map(x => d.color === 'due' && x.k ? { ...x, k: '' } : x).filter(x => (!x.a || x.e > Date.now()) && (d.due === 'range' ? dayDiff(x.d) >= -d.back && dayDiff(x.d) <= d.ahead : d.due === 'late' ? isLate(x) : true));
 const longDay = d => parseDay(d).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
 function itemRow(x, withDay) {
   const tone = toneOf(x), when = withDay || isLate(x) ? (x.d ? dayLab(x) : '') : x.h || (x.a ? 'Tutto il giorno' : '');
-  return `<div class="wrow ${tone}"><div class="wmain"><div class="tt">${x.a ? ic('cal', 'sm') : x.c ? ic('check', 'sm') : x.s ? ic('star', 'sm') : ''}${x.a ? esc(x.t) : mdInline(x.t)}</div><div class="sub">${x.st ? `<b>${esc(x.st)}</b> · ` : ''}${esc([x.up, x.p || x.l].filter(Boolean).join(' › '))}</div></div>
+  const [tc, ts] = tinted(x);
+  return `<div class="wrow ${tone}${tc}"${ts}><div class="wmain"><div class="tt">${x.a ? ic('cal', 'sm') : x.c ? ic('check', 'sm') : x.s ? ic('star', 'sm') : ''}${x.a ? esc(x.t) : mdInline(x.t)}</div><div class="sub">${x.st ? `<b>${esc(x.st)}</b> · ` : ''}${esc([x.up, x.p || x.l].filter(Boolean).join(' › '))}</div></div>
     <div class="wend">${when ? `<span class="wday ${tone}">${esc(when)}</span>` : ''}${who(x.r)}</div></div>`;
 }
 /** how: day = un gruppo per giorno, due = scadute insieme e poi per giorno, list = elenco, who = assegnatario. */
@@ -286,7 +289,7 @@ function weeksHTML(l, d) {
     const c = add(w, i), iso = isoDay(c), out = c < from || c > to, n = dayDiff(iso);
     const first = iso === isoDay(from) || c.getDate() === 1;
     cells += `<div class="wcell ${out ? 'out' : n === 0 ? 'today' : n < 0 ? 'past' : ''} ${i > 4 ? 'we' : ''}">${out ? '' : `<div class="wnum"><b>${c.getDate()}</b>${n === 0 ? '<span>Oggi</span>' : first ? `<span>${esc(c.toLocaleDateString('it-IT', { month: 'long' }))}</span>` : ''}</div>
-      ${(by.get(iso) || []).map(x => `<div class="wev ${toneOf(x)}">${x.h ? `<b>${esc(x.h)}</b> ` : ''}${x.a ? esc(x.t) : mdInline(x.t)}</div>`).join('')}`}</div>`;
+      ${(by.get(iso) || []).map(x => `<div class="wev ${toneOf(x)}${tinted(x)[0]}"${tinted(x)[1]}>${x.h ? `<b>${esc(x.h)}</b> ` : ''}${x.a ? esc(x.t) : mdInline(x.t)}</div>`).join('')}`}</div>`;
   }
   return `<div class="wcal"><div class="wcalh">${['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica'].map(x => `<span>${x}</span>`).join('')}</div><div class="wcells">${cells}</div></div>`;
 }
@@ -301,7 +304,7 @@ const VIEWS = {
   projects: {
     title: 'Progetti',
     note: d => plural(d.length, 'progetto', 'progetti'),
-    html: (d, days) => d.length ? `<div class="wgrid n${d.length}">${d.map(p => projCard(p, days)).join('')}</div>` : empty('Nessun progetto da mostrare', 'Scegli gli stati dei progetti in Impostazioni › Bacheche.'),
+    html: (d, days) => d.length ? `<div class="wgrid n${d.length}">${d.map(p => projCard(p, days)).join('')}</div>` : empty('Nessun progetto da mostrare', 'Scegli gli stati dei progetti in ZNoteKeeper, sezione Bacheche.'),
   },
   due: {
     title: 'Attività in scadenza',
@@ -368,7 +371,7 @@ function build() {
     if (!v) continue;
     w.list.push({ id: p.key || p.id, html: v.html(p.data, s.days), sec: Math.max(3, +p.sec || 20), title: p.title || v.title, note: v.note(p.data, s.days) });
   }
-  if (!w.list.length) { wait('Nessuna pagina da mostrare', 'Scegli le pagine in Impostazioni › Bacheche.'); return; }
+  if (!w.list.length) { wait('Nessuna pagina da mostrare', 'Scegli le pagine in ZNoteKeeper, sezione Bacheche.'); return; }
   if (!$('.wtop', root)) {
     w.html = '';
     root.innerHTML = `<div class="wtop"><div class="wtit"><h1></h1><span class="wnote"></span></div><div class="wright"><span class="wstat" role="status"></span><button type="button" class="wtheme"></button><div class="wclock"><b></b><span></span></div></div></div>

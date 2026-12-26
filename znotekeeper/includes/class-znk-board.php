@@ -564,7 +564,7 @@ class ZNK_Board
         }
         if (self::expired($b)) {
             self::expire($b);
-            return self::err('znk_board_expired', 'Il PIN è scaduto: rinnovalo in ZNoteKeeper, Impostazioni › Bacheche.', 403);
+            return self::err('znk_board_expired', 'Il PIN è scaduto: rinnovalo in ZNoteKeeper, sezione Bacheche.', 403);
         }
         // Il tentativo si conta prima di controllare il PIN: richieste in parallelo non lo aggirano.
         $t = self::t('boards');
@@ -588,7 +588,7 @@ class ZNK_Board
         }
         $wrap = ZNK_Secret::decrypt($b->kwrap, self::wrap_key($bid));
         if ($wrap === false) {
-            return self::err('znk_board_key', 'La bacheca va riattivata: in Impostazioni › Bacheche cambia il PIN.', 409);
+            return self::err('znk_board_key', 'La bacheca va riattivata: in ZNoteKeeper, sezione Bacheche cambia il PIN.', 409);
         }
         $wpdb->update($t, ['fails' => 0, 'lock_until' => null], ['bid' => $bid]);
         return $wrap;
@@ -772,7 +772,7 @@ class ZNK_Board
         }
         if (self::expired($b)) {
             self::expire($b);
-            return self::err('znk_board_gone', 'Il PIN è scaduto: rinnovalo in ZNoteKeeper, Impostazioni › Bacheche.', 401);
+            return self::err('znk_board_gone', 'Il PIN è scaduto: rinnovalo in ZNoteKeeper, sezione Bacheche.', 401);
         }
         $st = self::t('board_sessions');
         $s = $wpdb->get_row($wpdb->prepare("SELECT * FROM $st WHERE token_hash = %s AND bid = %s", ZNK_Secret::hash($m[2]), $b->bid));
