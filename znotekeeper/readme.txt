@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.36.0
+Stable tag: 3.37.0
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -396,3 +396,5 @@ Versione 3.28.0: filtro «In scadenza» nelle Attività. Mostra da tutti gli ele
 Versione 3.28.1: attività ricorrenti. Completandone una, prima o dopo la scadenza, nasce la prossima con la data successiva; se è scaduta da più ricorrenze si passa alla prima da oggi in poi, così non nasce già scaduta. Vale anche per le attività collegate completate dal Kanban di un progetto o dal CRM. Riaprire e completare di nuovo una ricorrente non crea più doppioni.
 
 Versione 3.28.2: accesso. Chi ha la verifica in due passaggi del sito (WP 2FA) entra da /znotekeeper/login/ con nome utente, password e codice, senza rifare l'accesso sulla pagina di WordPress. Se il browser propone la password delle note al posto di quella del sito, il messaggio lo dice. Dopo lo sblocco la barra delle sezioni non resta più nascosta sul telefono, e chi era rimasto nelle Impostazioni riparte dalle Attività.
+
+Versione 3.37.0: progetti collegati ad Azure DevOps. Dal menu ⋮ del progetto, «Collega ad Azure DevOps…» aggiunge l'indirizzo di uno o più progetti DevOps. Il riquadro «Avanzamento DevOps», sotto «Ultimo stato progetto», mostra il riassunto giornaliero e quello settimanale, ognuno con il suo storico (300 versioni); li scrive solo Claude dal connettore e l'app non li modifica. Nei giorni senza novità non cambia nulla; se Claude non riesce a leggere DevOps compare un avviso con la data. La nuova sezione «Avanzamenti» (su telefono in Altro) elenca i riassunti di tutti i progetti: ultimo giorno, 7 giorni, 30 giorni o settimanale. Il sito non si collega a DevOps e non ne conserva credenziali: legge Claude, con gli strumenti progetti_devops e progetto_devops_salva. Collegamenti e riassunti sono cifrati come il resto del progetto.

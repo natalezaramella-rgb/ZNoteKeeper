@@ -6,6 +6,7 @@
 | [presentazione-commerciale.md](presentazione-commerciale.md) | Presentazione commerciale: proposta di valore, pubblico, vantaggi, sicurezza |
 | [specifiche/bacheca.md](specifiche/bacheca.md) | Specifiche della bacheca per monitor: requisiti, comportamento, impostazioni, sicurezza, limiti e prove |
 | [specifiche/bacheca-riuso.md](specifiche/bacheca-riuso.md) | Bacheca: com'è realizzata e come riusarla in un altro progetto |
+| [specifiche/devops.md](specifiche/devops.md) | Avanzamento da Azure DevOps: collegamenti, riassunti di Claude e testo della schedulazione |
 | [decisioni.md](decisioni.md) | Decisioni prese dopo la revisione: riferimento per lo sviluppo |
 | [revisione-critica.md](revisione-critica.md) | Difetti e miglioramenti trovati su presentazione e mockup |
 | [mockup/znotekeeper-mockup.html](mockup/znotekeeper-mockup.html) | Mockup interattivo (vista telefono e PC): scaricalo e aprilo nel browser |

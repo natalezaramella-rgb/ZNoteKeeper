@@ -16,6 +16,7 @@ import { allTagCounts, projTagsOf } from './tags.js';
 import { AST, actState, setActState, projMeetings, projItemsOf, meetLabel, colorOf, ini, parseActionText, ME, editMeetAct, shortTitle } from './meet.js';
 import { toggle as toggleTask, plainDue, spawnRepeat } from './tasks.js';
 import { personInput, respChips } from './pick.js';
+import { updateDevops, addDevops, devopsClick } from './devops.js';
 
 // ---------- dati ----------
 const TYPES = { testo: 'Testo', numero: 'Numero', data: 'Data', link: 'Link', scelta: 'Scelta', gruppo: 'Gruppo (solo titolo)' };
@@ -1047,6 +1048,7 @@ export function renderDetail(el, id) {
       <div class="psec pstate"><h4>${ic('flag', 'sm')}Ultimo stato progetto <span class="cnt pstmeta" id="pStMeta"></span><button type="button" class="ib sm" data-a="st-hist" id="pStHist" aria-label="Storico dei salvataggi" title="Storico dei salvataggi">${ic('clock', 'sm')}</button></h4>
         <div class="pstbox"><div id="pState" class="pdesc" aria-label="Ultimo stato progetto"></div></div>
         <div class="pstf" id="pStF" hidden><span class="muted">Modifiche non salvate</span><span class="grow"></span><button type="button" class="btn ghost small" data-a="st-cancel">Annulla</button><button type="button" class="btn primary small needs-net" data-a="st-save">Salva</button></div></div>
+      <div class="psec pstate pdevops" id="pDevops" hidden></div>
       <div class="psec"><h4>Dettagli</h4><div class="pprops" id="pProps"></div></div>
       <div class="psec pacts"><h4>${ic('arrow', 'sm')}Azioni <span class="cnt" id="pXCount"></span></h4>
         <div class="pxboard" id="pActs"></div></div>
@@ -1236,6 +1238,7 @@ function updateDetail(p) {
     if (!P.st.el.contains(document.activeElement) && !stChanged() && cur !== P.st.md) P.st.setMd(cur);
     stDirty();
   }
+  updateDevops($('#pDevops', el), p, ro());
   const pr = $('#pProps', el);
   if (!pr.contains(document.activeElement)) pr.innerHTML = propsHTML(p);
   $('#pTagChips', el).innerHTML = tagChipsHTML(p);
@@ -1332,6 +1335,7 @@ async function onDetailClick(e, id) {
   if (b.classList.contains('pnsnip') && e.target.closest('a[href]:not([data-znk])')) return;
   const nEl = b.closest('[data-nid]');
   const nid = nEl && nEl.dataset.nid;
+  if (devopsClick(b, id)) return;
   switch (b.dataset.a) {
     case 'back': history.state && history.state.znk ? history.back() : app.go({ proj: null }); break;
     case 'close': if (full) setFull(false); app.go({ proj: null }); break;
@@ -1365,6 +1369,7 @@ async function projectMenu(id) {
     { label: 'Nuovo campo…', icon: 'plus', value: 'field', hint: 'Compare vuoto in tutti i progetti' },
     { label: 'Gestisci campi', icon: 'sliders', value: 'fields' },
     ...(laneField() ? [{ label: `${laneField().name}: aggiungi, colori, nascondi…`, icon: 'eye', value: 'states' }] : []),
+    { label: 'Collega ad Azure DevOps…', icon: 'link', value: 'devops', hint: 'Uno o più progetti DevOps, con il riassunto di Claude' },
     { label: 'Colore', icon: 'circle', value: 'color' },
     { label: 'Duplica progetto', icon: 'copy', value: 'dup' },
     { label: 'Copia riga per CLAUDE.md', icon: 'md', value: 'cmd', hint: 'Collega un repo o un progetto Claude a questo progetto' },
@@ -1374,6 +1379,7 @@ async function projectMenu(id) {
   if (!a) return;
   if (!store.canWrite()) { toast('Offline: sola lettura.'); return; }
   if (a === 'field') newField();
+  else if (a === 'devops') addDevops(id);
   else if (a === 'fields') manageFields();
   else if (a === 'states') manageStates(laneField().id);
   else if (a === 'dup') duplicate(id);

@@ -30,6 +30,7 @@ import * as people from './people.js';
 import * as crmShared from './crm-shared.js';
 import * as nbshare from './nbshare.js';
 import * as board from './board.js';
+import { renderSection as renderDevops } from './devops.js';
 
 const root = document.getElementById('app');
 const mq = matchMedia('(min-width: 900px)');
@@ -96,6 +97,7 @@ function shell() {
       <button data-nav="tasks"><span class="pill">${ic('tasks')}</span>Attività</button>
       <button data-nav="notes"><span class="pill">${ic('book')}</span>Diario</button>
       <button data-nav="projects"><span class="pill">${ic('proj')}</span>Progetti</button>
+      <button data-nav="devops" class="navx"><span class="pill">${ic('chart')}</span>Avanzamenti</button>
       <button data-nav="meetings"><span class="pill">${ic('meet')}</span>Riunioni</button>
       <button data-nav="vault" class="navx"><span class="pill">${ic('key')}</span><span class="nl">I miei secrets</span><span class="ns">Secrets</span></button>
       <button data-nav="secrets" class="navx"><span class="pill">${ic('shield')}</span><span class="nl">Foglio segreto</span><span class="ns">Foglio</span></button>
@@ -131,6 +133,7 @@ function shell() {
 async function moreMenu() {
   const v = app.R && app.R.view;
   const a = await choose('Altro', [
+    { label: 'Avanzamenti', icon: 'chart', value: 'devops', hint: 'Cosa è stato fatto su DevOps, progetto per progetto' },
     { label: 'I miei secrets', icon: 'key', value: 'vault' },
     { label: 'Foglio segreto', icon: 'shield', value: 'secrets', hint: secrets.dirty() ? 'Modifiche non salvate' : '' },
     { label: 'Secrets clienti', icon: 'mail', value: 'access' },
@@ -139,7 +142,7 @@ async function moreMenu() {
     settings.isDark() ? { label: 'Tema chiaro', icon: 'sun', value: 'theme' } : { label: 'Tema scuro', icon: 'moon', value: 'theme' },
     { sep: true },
     { label: 'Blocca', icon: 'lock', value: 'lock' },
-  ], { current: ['vault', 'access', 'secrets', 'boards', 'settings'].includes(v) ? v : null });
+  ], { current: ['devops', 'vault', 'access', 'secrets', 'boards', 'settings'].includes(v) ? v : null });
   if (!a) return;
   if (a === 'lock') { app.lock(); return; }
   if (a === 'theme') { settings.toggleTheme(); return; }
@@ -438,6 +441,7 @@ function buildScreens() {
     <section class="screen" id="sMain" data-pane="smain"></section>
     <section class="screen" id="sVer" data-pane="sver"></section>
     <section class="screen" id="sSearch" data-pane="search"></section>
+    <section class="screen" id="dMain" data-pane="devops"></section>
     <section class="screen" id="bMain" data-pane="boards"></section>
     <section class="screen" id="sSettings" data-pane="settings"></section>
     <section class="screen" id="cMain" data-pane="crm"></section>
@@ -523,7 +527,7 @@ export function render() {
   root.classList.toggle('desk', desk);
   for (const p of Object.values(panes)) p.hidden = true;
   const nav = R.view;
-  const inMore = ['vault', 'access', 'secrets', 'boards', 'settings'].includes(nav);
+  const inMore = ['devops', 'vault', 'access', 'secrets', 'boards', 'settings'].includes(nav);
   $$('#nav [data-nav]').forEach(b => b.setAttribute('aria-current', String(b.dataset.nav === nav || (b.dataset.nav === 'more' && inMore))));
   if (desk) { const cur = $('#nav [aria-current="true"]'); if (cur && nav !== lastRendered.view) cur.scrollIntoView({ block: 'nearest' }); }
   requestAnimationFrame(navArrows);
@@ -668,6 +672,9 @@ export function render() {
   } else if (R.view === 'search') {
     notes.renderPage(null); tasks.renderDetail(null);
     setPane(panes.search, 'has-nav pane-full'); search.render(panes.search);
+  } else if (R.view === 'devops') {
+    notes.renderPage(null); tasks.renderDetail(null);
+    setPane(panes.devops, 'has-nav pane-full'); renderDevops(panes.devops);
   } else if (R.view === 'boards') {
     notes.renderPage(null); tasks.renderDetail(null);
     setPane(panes.boards, 'has-nav pane-full'); board.render(panes.boards);
