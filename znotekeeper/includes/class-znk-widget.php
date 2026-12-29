@@ -18,6 +18,9 @@ if (!defined('ABSPATH')) {
  *   negate (ZNK_REST::r e ZNK_Auth::session_from_request).
  * Si scollega da Impostazioni › Dispositivi collegati come ogni altro dispositivo.
  *
+ * Orologio (3.38.0): stessa cosa per l'app Wear OS (android-watch/), che si collega con un QR code
+ * mostrato dall'orologio; vedi app/js/watch.js.
+ *
  * Android Auto (2.7.0): con ?car=1 la stessa app legge anche riunioni, progetti e
  * azioni dei progetti (agenda in auto, «Naviga» verso il luogo, azioni assegnate) e
  * i nomi di taccuini/gruppi/sezioni del Diario; dal 3.7.0 anche appuntamenti, aziende e
@@ -100,16 +103,26 @@ class ZNK_Widget
         if (!isset($p['wrapped']) || !self::box($p['wrapped'])) {
             return self::err('znk_bad', 'Dati non validi.');
         }
+        // Orologio (3.38.0): ha scelto lui il token e nel QR code ne ha messo solo l'impronta; il token non passa dal telefono.
+        $watch = isset($p['watch']) && is_string($p['watch']) ? $p['watch'] : '';
+        if ($watch !== '' && !preg_match('/^[0-9a-f]{64}$/', $watch)) {
+            return self::err('znk_bad', 'Dati non validi.');
+        }
+        if ($watch !== '' && $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . ZNK_DB::t('devices') . ' WHERE token_hash = %s', $watch))) {
+            return self::err('znk_bad', 'Questo codice è già stato usato: sull\'orologio creane uno nuovo.', 409);
+        }
         $name = isset($p['name']) && is_string($p['name']) ? $p['name'] : '';
-        $name = 'Widget Android' . ($name !== '' ? ' · ' . mb_substr(sanitize_text_field($name), 0, 60) : '');
+        $name = ($watch !== '' ? 'Galaxy Watch' : 'Widget Android') . ($name !== '' ? ' · ' . mb_substr(sanitize_text_field($name), 0, 60) : '');
         $tok = ZNK_Auth::create_device($ctx['user']->user_id, $name);
         $id = (int) $wpdb->insert_id;
         $wpdb->update(ZNK_DB::t('devices'), [
             'scope' => 'widget',
+            'token_hash' => $watch !== '' ? $watch : ZNK_Secret::hash($tok),
             'wkey' => wp_json_encode(['w' => ['iv' => $p['wrapped']['iv'], 'ct' => $p['wrapped']['ct']], 'exp' => time() + self::CLAIM_TTL]),
         ], ['id' => $id]);
-        ZNK_Users::notify($ctx['user']->user_id, 'widget Android collegato', "È stato collegato un widget Android alle tue attività. Se non sei stato tu, scollegalo da Impostazioni › Sicurezza › Dispositivi collegati.");
-        return ['token' => $tok];
+        $what = $watch !== '' ? 'orologio' : 'widget Android';
+        ZNK_Users::notify($ctx['user']->user_id, $what . ' collegato', "È stato collegato un $what alle tue attività. Se non sei stato tu, scollegalo da Impostazioni › Sicurezza › Dispositivi collegati.");
+        return $watch !== '' ? ['ok' => true] : ['token' => $tok];
     }
 
     /** Una volta sola, entro 15 minuti: la chiave dello spazio chiusa con la chiave di passaggio. */

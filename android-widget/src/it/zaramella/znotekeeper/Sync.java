@@ -52,7 +52,7 @@ final class Sync {
     static void unpair(Context c) {
         try { unpairRemote(c); } catch (Exception ignored) { }
         Store.clear(c);
-        TasksWidget.updateAll(c);
+        Platform.changed(c);
     }
 
     // ---------- lettura ----------
@@ -66,7 +66,7 @@ final class Sync {
             if (e.unlinked()) {
                 Store.setSynced(c, "Collegamento non più valido: collega di nuovo il widget da ZNoteKeeper › Impostazioni.");
                 Store.saveCache(c, new JSONObject());
-                TasksWidget.updateAll(c);
+                Platform.changed(c);
             }
             throw e;
         }
@@ -79,7 +79,7 @@ final class Sync {
             byte[] mk = Store.mk(c);
             if (mk == null) return "Chiave non disponibile: collega di nuovo il widget.";
             try {
-                JSONObject r = call(c, "GET", "widget/tasks?car=1", null);
+                JSONObject r = call(c, "GET", Platform.FEED, null);
                 JSONArray items = r.getJSONArray("items");
                 JSONArray lists = new JSONArray();
                 JSONArray tasks = new JSONArray();
@@ -122,12 +122,11 @@ final class Sync {
                         .put("meetings", meetings).put("projects", projects).put("pacts", pacts).put("secs", sorted(secs))
                         .put("appts", appts).put("companies", companies).put("contacts", contacts));
                 Store.setSynced(c, null);
-                TasksWidget.updateAll(c);
-                Voice.schedule(c);
+                Platform.synced(c);
                 return null;
             } catch (Api.Err e) {
                 if (!"offline".equals(e.code) && !e.unlinked()) Store.setSynced(c, e.getMessage());
-                TasksWidget.updateAll(c);
+                Platform.changed(c);
                 return e.getMessage();
             } catch (Exception e) {
                 return "Dati non leggibili.";
@@ -257,7 +256,7 @@ final class Sync {
         try {
             t.put("completed", true);
             Store.saveCache(c, cache);
-            TasksWidget.updateAll(c);
+            Platform.changed(c);
             JSONArray ops = new JSONArray();
             ops.put(new JSONObject().put("id", id).put("kind", "task").put("completed", true));
             JSONObject d = t.getJSONObject("d");
@@ -267,7 +266,7 @@ final class Sync {
                 JSONObject due = d.optJSONObject("due");
                 String base = due != null && due.optString("date", "").length() == 10 ? due.getString("date") : today();
                 JSONObject nd = new JSONObject(d.toString());
-                JSONObject ndue = new JSONObject().put("date", nextDate(base, rep))
+                JSONObject ndue = new JSONObject().put("date", followingDate(base, rep))
                         .put("time", due != null && !due.isNull("time") ? due.opt("time") : JSONObject.NULL);
                 nd.put("due", ndue).put("drawings", new JSONArray()).put("mail", JSONObject.NULL).put("g", JSONObject.NULL);
                 String nid = UUID.randomUUID().toString();
@@ -288,7 +287,7 @@ final class Sync {
             if (err != null) {
                 t.put("completed", false);
                 Store.saveCache(c, cache);
-                TasksWidget.updateAll(c);
+                Platform.changed(c);
                 return err;
             }
             refresh(c);
@@ -323,7 +322,7 @@ final class Sync {
             if (tasks == null) cache.put("tasks", tasks = new JSONArray());
             tasks.put(new JSONObject().put("id", id).put("parent", listId).put("sort", sort).put("created", "").put("completed", false).put("d", d));
             Store.saveCache(c, cache);
-            TasksWidget.updateAll(c);
+            Platform.changed(c);
             refresh(c);
             return null;
         } catch (Exception e) {
@@ -362,9 +361,16 @@ final class Sync {
         return k;
     }
 
-    static String nextDate(String date, JSONObject rep) {
+    /** Se si sono saltate delle ricorrenze si passa alla prima da oggi in poi (followingDate in tasks.js). */
+    static String followingDate(String date, JSONObject rep) {
+        String today = today(), next = nextDate(date, rep, 1);
+        for (int k = 2; next.compareTo(today) < 0 && k < 20000; k++) next = nextDate(date, rep, k);
+        return next;
+    }
+
+    static String nextDate(String date, JSONObject rep, int steps) {
         Calendar d = parseDay(date);
-        int n = Math.max(1, rep.optInt("n", 1));
+        int n = Math.max(1, rep.optInt("n", 1)) * steps;
         String e = rep.optString("every");
         if ("day".equals(e)) d.add(Calendar.DATE, n);
         if ("week".equals(e)) d.add(Calendar.DATE, 7 * n);

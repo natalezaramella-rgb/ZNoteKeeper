@@ -19,6 +19,7 @@ import * as CF from './calfeeds.js';
 import * as V from './vault.js';
 import * as K from './share.js';
 import * as CL from './claude.js';
+import * as WT from './watch.js';
 import { deriveSecret, PW_ITER } from './crypto.js';
 
 let mailInfo = null;
@@ -120,6 +121,7 @@ function paint(el) {
         ${app.standalone() ? row('phone', 'App installata', 'Stai usando ZNoteKeeper come app.') :
           row('phone', 'Installa ZNoteKeeper', app.canInstall ? 'Finestra propria, icona nel menu Start o nella Home, apertura anche offline.' : isIOS ? 'In Safari: tocca Condividi, poi «Aggiungi alla schermata Home». Serve anche per ricevere i promemoria.' : 'Dal menu del browser: «Installa app» (Chrome, Edge) oppure l\'icona di installazione nella barra degli indirizzi.', app.canInstall ? btn('install', 'Installa', 'primary') : '')}
         ${row('check', 'App Android: widget e Android Auto', 'Le tue attività sulla schermata Home del telefono, come il widget di Google Tasks: le vedi, le spunti e ne aggiungi di nuove. In Android Auto: agenda di oggi e domani con «Naviga» verso il luogo delle riunioni, azioni assegnate a te, promemoria letti ad alta voce e attività o appunti dettati. Prima scarica e installa l\'app (Android chiede di consentire l\'installazione da questa fonte), poi tocca «Collega» da questo telefono.', `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><a class="btn ghost small" href="${esc(CFG.assets)}widget/znotekeeper-widget.apk" download="ZNoteKeeper-widget.apk">Scarica app</a>${btn('widget-pair', 'Collega', 'primary needs-net')}</div>`)}
+        ${row('check', 'Galaxy Watch', 'Le stesse attività al polso: elenco, spunta, nuova attività a voce o da tastiera, riquadro accanto al quadrante. Orologi con Wear OS (Galaxy Watch dal 4 in poi).', btn('watch-help', 'Come si fa'))}
         ${row('key', 'Estensione Chrome per le password', 'Usa «I miei secrets» come gestore di password di Chrome (o Edge) al posto di quello di Google: sui siti salvati propone utente e password e li compila, e ti chiede se salvare quelli nuovi. Scarica lo zip, estrailo in una cartella, apri chrome://extensions, attiva «Modalità sviluppatore» e scegli «Carica estensione non pacchettizzata». Poi tocca «Collega».', `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><a class="btn ghost small" href="${esc(CFG.assets)}ext/znotekeeper-password.zip" download="ZNoteKeeper-password-chrome.zip">Scarica estensione</a>${btn('ext-pair', 'Collega', 'primary needs-net')}</div>`)}
         ${row('bell', 'Promemoria delle scadenze', 'Con l\'app aperta il promemoria mostra il titolo; quando è chiusa arriva un avviso generico «Hai un\'attività in scadenza», perché il sito non può leggere i titoli.', sw('notif', notifOn, 'Promemoria', 'class="needs-net"'))}
         ${row('sliders', 'Aspetto', '', `<select id="theme"><option value="auto" ${theme === 'auto' ? 'selected' : ''}>Come il sistema</option><option value="light" ${theme === 'light' ? 'selected' : ''}>Chiaro</option><option value="dark" ${theme === 'dark' ? 'selected' : ''}>Scuro</option></select>`)}
@@ -275,6 +277,7 @@ async function onClick(e) {
       case 'mfa': await manageMfa(L.askPassword); S.me = await api('GET', 'me'); paint(el); break;
       case 'devices': devices(); break;
       case 'widget-pair': await widgetPair(); break;
+      case 'watch-help': WT.help(); break;
       case 'ext-pair': await extPair(); break;
       case 'change-pw': L.changePassword(); break;
       case 'backup': exportBackup(); break;
