@@ -16,6 +16,8 @@ const KEY_ID = 'crmkey';
 const wrapCtx = uid => `crm-gk|${uid}|1`;
 const aad = (id, kind) => `znk-crm-v1|${id}|${kind}`;
 
+/** Modifiche in attesa di salvataggio (lead e campagne): id → [fn]; si riapplicano sulle versioni che arrivano dal sito. */
+export const patchers = new Map();
 export const SH = new Map();          // id → { id, kind, owner, acl, d, rev, by, at }
 const C = { gk: null, keys: null, state: 'off', err: '', seq: 0, busy: null, loaded: false, uid: 0 };
 const listeners = new Set();
@@ -25,7 +27,7 @@ export const keyState = () => C.state; // off | wait | ok | err
 export const keyErr = () => C.err;
 export const ready = () => !!C.gk;
 
-export function forget() { C.gk = null; C.keys = null; C.state = 'off'; C.seq = 0; C.loaded = false; C.busy = null; SH.clear(); }
+export function forget() { patchers.clear(); C.ah = ''; C.gk = null; C.keys = null; C.state = 'off'; C.seq = 0; C.loaded = false; C.busy = null; SH.clear(); }
 
 // ---------- chiavi ----------
 async function myKeys() {
@@ -103,7 +105,9 @@ const cacheKey = () => 'crm-shared-' + C.uid;
 async function decryptRow(r) {
   if (r.deleted || !r.data) return null;
   const d = JSON.parse(td.decode(await aesDec(C.gk, JSON.parse(r.data), aad(r.id, r.kind))));
-  return { id: r.id, kind: r.kind, owner: r.owner, acl: r.acl || [], d, rev: r.rev, by: r.by, at: r.at };
+  const x = { id: r.id, kind: r.kind, owner: r.owner, acl: r.acl || [], parent: r.parent || '', ref: r.ref || '', flag: r.flag || 0, d, rev: r.rev, by: r.by, at: r.at };
+  for (const f of patchers.get(r.id) || []) f(x);
+  return x;
 }
 async function loadCache() {
   if (C.loaded) return;
@@ -132,15 +136,17 @@ export async function pull(full = false) {
   if (since === 0) { C.bad = 0; }
   let changed = false;
   for (let n = 0; n < 20; n++) {
-    const r = await api('GET', 'crm/shared?since=' + since, undefined, { quiet: true });
+    const r = await api('GET', `crm/shared?since=${since}&ah=${C.ah || ''}`, undefined, { quiet: true });
     for (const row of r.items) {
       changed = true;
       if (row.deleted) { C.rows.delete(row.id); SH.delete(row.id); continue; }
       C.rows.set(row.id, row);
       try { const x = await decryptRow(row); if (x) SH.set(x.id, x); } catch (e) { C.bad = (C.bad || 0) + 1; console.warn('CRM: elemento non leggibile', row.id); }
     }
-    const alive = new Set(r.alive);
-    for (const id of [...SH.keys()]) if (!alive.has(id)) { SH.delete(id); C.rows.delete(id); changed = true; }
+    // Elenco di ciò che si può vedere: il sito lo manda solo se è cambiato.
+    const alive = r.alive ? new Set(r.alive) : null;
+    C.ah = r.ah || '';
+    if (alive) for (const id of [...SH.keys()]) if (!alive.has(id) && !patchers.has(id)) { SH.delete(id); C.rows.delete(id); changed = true; }
     since = C.seq = Math.max(C.seq, r.seq);
     if (!r.more) break;
   }
@@ -180,6 +186,33 @@ export async function sPut(list) {
   pull().catch(() => {});
   return ids;
 }
+/**
+ * Scrittura con controllo delle versioni (lead e campagne): list = [{ id, kind, d, acl?, parent?, ref?, flag?, rev?, deleted? }].
+ * Non cambia SH; restituisce gli esiti del sito, nello stesso ordine: [{ id, rev } | { id, error }].
+ */
+export async function sPutRaw(list) {
+  if (!C.gk) throw new Error('Chiave del CRM non ancora disponibile.');
+  const out = [];
+  for (let i = 0; i < list.length; i += 250) {
+    const items = [];
+    for (const x of list.slice(i, i + 250)) {
+      const o = { id: x.id, kind: x.kind };
+      if (x.rev) o.base_rev = x.rev;
+      if (x.deleted) o.deleted = true;
+      else o.data = JSON.stringify(await aesEnc(C.gk, te.encode(JSON.stringify(x.d)), aad(x.id, x.kind)));
+      for (const k of ['acl', 'parent', 'ref', 'flag']) if (x[k] !== undefined) o[k] = x[k];
+      items.push(o);
+    }
+    out.push(...(await api('POST', 'crm/shared', { items })).results);
+  }
+  return out;
+}
+/** Un elemento che non viaggia con la sincronizzazione (file di una campagna). */
+export async function sFetch(id) {
+  const r = await api('GET', 'crm/shared/item?id=' + encodeURIComponent(id));
+  return JSON.parse(td.decode(await aesDec(C.gk, JSON.parse(r.data), aad(r.id, r.kind))));
+}
+export const changed = emit;
 export const sDel = (id, kind) => sPut([{ id, kind, deleted: true }]);
 export async function assign(id, uids) {
   const r = await api('POST', 'crm/assign', { id, uids });

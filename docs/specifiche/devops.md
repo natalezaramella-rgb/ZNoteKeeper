@@ -1,6 +1,6 @@
 # Specifiche – Avanzamento da Azure DevOps
 
-Versione **3.39.0** (27 dicembre 2026).
+Versione **3.41.0** (27 dicembre 2026).
 
 ## Come funziona
 

@@ -10,7 +10,8 @@ import { b64, deriveSecret } from './crypto.js';
 import { askPassword } from './lock.js';
 
 const KEY = 'znk-claude';
-const SECS = [['tasks', 'Attività'], ['projects', 'Progetti'], ['meetings', 'Riunioni'], ['notes', 'Diario']];
+const SECS = [['tasks', 'Attività'], ['projects', 'Progetti'], ['meetings', 'Riunioni'], ['notes', 'Diario'], ['leads', 'Lead e campagne (CRM)']];
+const secs = () => SECS.filter(([k]) => k !== 'leads' || (S.me && S.me.crm));
 const LEVELS = [['', 'Nessun accesso'], ['r', 'Sola lettura'], ['rw', 'Lettura e scrittura']];
 
 /** All'avvio: Claude ha mandato qui il browser con ?claude=<richiesta>. La teniamo da parte fino allo sblocco. */
@@ -37,9 +38,14 @@ function pendingId() {
 const forget = () => { try { localStorage.removeItem(KEY); } catch (e) { /* */ } };
 
 const permSelect = (k, v) => `<select data-perm="${k}" aria-label="Accesso">${LEVELS.map(([x, l]) => `<option value="${x}" ${x === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-const permRows = perms => SECS.map(([k, l]) => `<div class="srow" style="min-height:0;padding:8px 0"><div class="grow"><div class="lab">${l}</div></div>${permSelect(k, perms[k] || '')}</div>`).join('');
-const readPerms = el => Object.fromEntries([...el.querySelectorAll('[data-perm]')].map(s => [s.dataset.perm, s.value]));
-const permText = p => SECS.filter(([k]) => p[k]).map(([k, l]) => `${l}: ${p[k] === 'rw' ? 'legge e scrive' : 'legge'}`).join(' · ') || 'Nessun accesso';
+const permRows = perms => secs().map(([k, l]) => `<div class="srow" style="min-height:0;padding:8px 0"><div class="grow"><div class="lab">${l}</div></div>${permSelect(k, perms[k] || '')}</div>`).join('')
+  + (S.me && S.me.crm ? `<label class="check-line"><input type="checkbox" data-permc ${perms.leadsc ? 'checked' : ''}> <span>Dei lead, Claude può leggere anche referenti, telefoni ed email</span></label>` : '');
+const readPerms = el => {
+  const p = Object.fromEntries([...el.querySelectorAll('[data-perm]')].map(s => [s.dataset.perm, s.value])), c = el.querySelector('[data-permc]');
+  if (c) p.leadsc = p.leads && c.checked ? 'r' : '';
+  return p;
+};
+const permText = p => SECS.filter(([k]) => p[k]).map(([k, l]) => `${l}: ${p[k] === 'rw' ? 'legge e scrive' : 'legge'}${k === 'leads' && p.leadsc ? ', anche i contatti' : ''}`).join(' · ') || 'Nessun accesso';
 
 const RISK = `<div class="secure" style="margin:10px 0"><div><b>Cosa cambia per la cifratura</b><span>Per rispondere a Claude il sito deve poter aprire le sezioni scelte: custodisce la chiave delle note chiusa con il token di Claude e la apre solo durante le sue richieste. Chi controllasse il server in quel momento potrebbe leggere quei dati, e ciò che Claude legge passa da Anthropic. Foglio segreto, Secrets clienti e I miei secrets non vengono mai letti da Claude. Puoi scollegare quando vuoi.</span></div></div>`;
 
@@ -55,7 +61,7 @@ export async function pendingFlow() {
   const el = sheet(`<h3>Collegare Claude a ZNoteKeeper?</h3>
     <p class="muted"><b>${esc(info.name || 'Claude')}</b> chiede di accedere al tuo spazio. Dopo la conferma torni su <b>${esc(info.host)}</b>. Scegli cosa può fare:</p>
     <form>
-      ${permRows({ tasks: 'rw', projects: 'rw', meetings: 'rw', notes: 'rw' })}
+      ${permRows({ tasks: 'rw', projects: 'rw', meetings: 'rw', notes: 'rw', leads: '' })}
       ${RISK}
       ${info.loopback ? '<p class="hint">La richiesta arriva da un programma su questo computer (Claude Code o simile). Approva solo se l\'hai avviata tu adesso.</p>' : ''}
       ${zl ? '' : '<p class="hint"><b>Consiglio:</b> attiva la «Password dei segreti» in Impostazioni. Con quella i segreti hanno una serratura in più che il sito non riceve mai, nemmeno con questo collegamento.</p>'}
