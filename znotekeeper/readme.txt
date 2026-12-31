@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.38.0
+Stable tag: 3.40.0
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -251,6 +251,20 @@ Dalla 3.29.0: una pagina per un monitor full HD (/znotekeeper/bacheca/<codice>) 
 * Limite: chi ha sia il database sia wp-config.php può provare tutti i PIN e leggere la copia (non il resto delle note).
 * La copia si aggiorna mentre l'app è aperta e sbloccata su un dispositivo del proprietario. Le modifiche fatte dal widget Android o da Claude arrivano alla prima apertura dell'app.
 
+== Lead e campagne nel CRM (3.40.0) ==
+
+CRM › Lead e campagne: campagne interne di ricerca, fatte a mano dagli agenti su una griglia stile foglio Excel. Nessun invio
+di email. Un lead esiste una volta sola e può stare in più campagne.
+
+* Il responsabile crea la campagna (titolo, descrizione, lancio, chiusura prevista facoltativa, agenti, colonne), importa uno o
+  più file Excel, che restano archiviati (fino a 2 MB l'uno), oppure parte dai lead filtrati di una campagna precedente.
+* Un agente scrive solo nelle righe libere o sue; scrivendo in una riga libera la prende in carico. La regola la applica il sito.
+* Da analizzare → In analisi → Analizzato → Qualificato (Prospect nella rubrica dell'agente scelto). Gli scarti proposti dagli
+  agenti si confermano tutti insieme in CRM › Scarti da confermare.
+* Connettore Claude: permesso «Lead e campagne», spento finché non lo si attiva. Claude crea campagne, aggiunge lead, compila i
+  campi con la fonte, legge dati e statistiche, propone scarti. Non qualifica e non elimina. Referenti, telefoni ed email
+  restano esclusi se non si spunta la casella dedicata.
+
 == Persone e aziende doppie ==
 
 Dalla 3.25.0 ogni persona compare una volta sola: nomi scritti con maiuscole o accenti diversi («ludovica rossi» e «Ludovica Rossi») diventano da soli il nome della rubrica in riunioni, attività, azioni e progetti.
@@ -413,3 +427,5 @@ Versione 3.28.1: attività ricorrenti. Completandone una, prima o dopo la scaden
 Versione 3.28.2: accesso. Chi ha la verifica in due passaggi del sito (WP 2FA) entra da /znotekeeper/login/ con nome utente, password e codice, senza rifare l'accesso sulla pagina di WordPress. Se il browser propone la password delle note al posto di quella del sito, il messaggio lo dice. Dopo lo sblocco la barra delle sezioni non resta più nascosta sul telefono, e chi era rimasto nelle Impostazioni riparte dalle Attività.
 
 Versione 3.38.0: app per Galaxy Watch e altri orologi Wear OS, con le attività al polso e un riquadro accanto al quadrante (vedi «Galaxy Watch e altri orologi Wear OS»). Impostazioni › App sul telefono e sul PC › Galaxy Watch.
+
+Versione 3.40.0: CRM, lead e campagne di ricerca in una griglia stile Excel, con importazione, presa in carico, statistiche, qualifica su più righe divisa tra gli agenti e cruscotto degli scarti; strumenti per le campagne nel connettore Claude (vedi «Lead e campagne nel CRM»).

@@ -12,6 +12,7 @@ import { renderTrip } from './crm-trip.js';
 import * as crmCal from './crm-cal.js';
 import { renderGoals, renderTeam } from './crm-team.js';
 import { isManager } from './crm-core.js';
+import * as leads from './crm-leads.js';
 export const cal = crmCal;
 
 /**
@@ -24,6 +25,8 @@ export const SUBS = [
   { id: 'giro', label: 'Giro', icon: 'route', kind: 'page', page: el => renderTrip(el), bar: 3 },
   { id: 'aziende', label: 'Clienti', long: 'Aziende', icon: 'bld', kind: 'split', list: cp.renderCoList, detail: cp.renderCompany, dkind: 'company', bar: 4 },
   { id: 'contatti', label: 'Contatti', icon: 'person', kind: 'split', list: cp.renderCtList, detail: cp.renderContact, dkind: 'contact' },
+  { id: 'lead', label: 'Lead', long: 'Lead e campagne', icon: 'search', kind: 'page', page: (el, id) => leads.renderLeads(el, id) },
+  { id: 'scarti', label: 'Scarti', long: 'Scarti da confermare', icon: 'archive', kind: 'page', page: el => leads.renderDiscards(el), when: () => leads.whenDis(), count: () => leads.nDis() },
   { id: 'opp', label: 'Opportunità', icon: 'euro', kind: 'page', page: (el, id) => renderOpps(el, id) },
   { id: 'obiettivi', label: 'Obiettivi', icon: 'target', kind: 'page', page: el => renderGoals(el) },
   { id: 'squadra', label: 'Squadra', icon: 'org', kind: 'page', page: (el, id) => renderTeam(el, id), when: () => isManager() },

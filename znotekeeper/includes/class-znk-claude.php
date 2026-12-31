@@ -35,7 +35,7 @@ class ZNK_Claude
     const RT_TTL = 90 * DAY_IN_SECONDS;
     const RT_GRACE = 120;       // il token di rinnovo appena sostituito vale ancora per poco (risposta persa)
     const SCOPE = 'znotekeeper';
-    const SECTIONS = ['tasks', 'projects', 'meetings', 'notes'];
+    const SECTIONS = ['tasks', 'projects', 'meetings', 'notes', 'leads', 'leadsc']; // leadsc: anche i contatti dei lead
 
     public static function t($n)
     {
@@ -494,6 +494,7 @@ class ZNK_Claude
             $x = is_array($v) && isset($v[$s]) ? $v[$s] : '';
             $out[$s] = in_array($x, ['r', 'rw'], true) ? $x : '';
         }
+        $out['leadsc'] = $out['leads'] && $out['leadsc'] ? 'r' : '';
         return $out;
     }
 
@@ -543,7 +544,7 @@ class ZNK_Claude
         if (!$n) {
             return self::werr('znk_claude_req', 'Richiesta già usata: riprova da Claude.', 409);
         }
-        $lab = ['tasks' => 'Attività', 'projects' => 'Progetti', 'meetings' => 'Riunioni', 'notes' => 'Diario'];
+        $lab = ['tasks' => 'Attività', 'projects' => 'Progetti', 'meetings' => 'Riunioni', 'notes' => 'Diario', 'leads' => 'CRM, lead e campagne', 'leadsc' => 'CRM, referenti, telefoni ed email dei lead'];
         $list = [];
         foreach ($perms as $k => $v) {
             if ($v) {
