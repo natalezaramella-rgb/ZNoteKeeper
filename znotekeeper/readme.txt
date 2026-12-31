@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.36.0
+Stable tag: 3.38.0
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -49,6 +49,21 @@ mostra un elenco di attività, le spunta (anche le ricorrenti, creando la succes
 * Il collegamento del widget legge solo elenchi e attività e scrive solo spunte e attività nuove: non vede pagine,
   segreti né impostazioni e non può usare le altre funzioni dell'API. Si scollega da Impostazioni › Sicurezza › Dispositivi collegati.
 * Sorgenti in android-widget/ del repository: si compila con Gradle (gradlew assembleRelease, serve Google Maven per Android Auto). L'APK va firmato sempre con la stessa chiave.
+
+== Galaxy Watch e altri orologi Wear OS (3.38.0) ==
+
+App per l'orologio (sorgenti in android-watch/, Wear OS 3 o successivo) con le stesse funzioni del widget Android: mostra un
+elenco di attività con le sotto-attività, le spunta (anche le ricorrenti) e ne aggiunge di nuove a voce o da tastiera, con
+dettagli, data, ora e stella. Toccando un'attività se ne leggono i dettagli e la si può aprire sul telefono. La ghiera fa
+scorrere gli elenchi e sceglie data e ora. Accanto al quadrante si può mettere un riquadro con le prime tre attività, da
+spuntare lì, e «+».
+
+* L'orologio parla da solo con il sito (Wi-Fi, rete mobile o tramite il telefono): l'app del telefono non serve.
+* Si collega con un QR code mostrato dall'orologio: si inquadra con il telefono, si controlla che le quattro cifre siano
+  uguali e si conferma con la password delle note. L'orologio sceglie il proprio token e nel QR code ne mette solo l'impronta;
+  la chiave di passaggio sta dopo il «#» dell'indirizzo, che il browser non manda al sito. Il codice vale 10 minuti.
+* Il collegamento ha gli stessi permessi del widget (elenchi e attività) e si scollega dallo stesso posto.
+* L'APK va firmato con la stessa chiave dell'app Android e si installa con adb (debug wireless).
 
 == Email → nota ==
 
@@ -396,3 +411,5 @@ Versione 3.28.0: filtro «In scadenza» nelle Attività. Mostra da tutti gli ele
 Versione 3.28.1: attività ricorrenti. Completandone una, prima o dopo la scadenza, nasce la prossima con la data successiva; se è scaduta da più ricorrenze si passa alla prima da oggi in poi, così non nasce già scaduta. Vale anche per le attività collegate completate dal Kanban di un progetto o dal CRM. Riaprire e completare di nuovo una ricorrente non crea più doppioni.
 
 Versione 3.28.2: accesso. Chi ha la verifica in due passaggi del sito (WP 2FA) entra da /znotekeeper/login/ con nome utente, password e codice, senza rifare l'accesso sulla pagina di WordPress. Se il browser propone la password delle note al posto di quella del sito, il messaggio lo dice. Dopo lo sblocco la barra delle sezioni non resta più nascosta sul telefono, e chi era rimasto nelle Impostazioni riparte dalle Attività.
+
+Versione 3.38.0: app per Galaxy Watch e altri orologi Wear OS, con le attività al polso e un riquadro accanto al quadrante (vedi «Galaxy Watch e altri orologi Wear OS»). Impostazioni › App sul telefono e sul PC › Galaxy Watch.

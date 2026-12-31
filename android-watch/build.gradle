@@ -1,0 +1,62 @@
+// App di ZNoteKeeper per orologi Wear OS (Galaxy Watch): le attività del widget Android al polso, con riquadro.
+// Dati, cifratura e chiamate al sito sono gli stessi file dell'app per il telefono (../android-widget).
+// Come per il telefono, l'APK si costruisce non firmato e si firma con la chiave dell'app (mai nel repository).
+//   gradlew assembleRelease  →  build/outputs/apk/release/*-release-unsigned.apk
+plugins {
+    id 'com.android.application' version '8.13.0'
+}
+
+def shared = ['Sync', 'Api', 'Crypto', 'Store', 'RefreshJob', 'BootReceiver']
+def copyShared = tasks.register('copyShared', Copy) {
+    from('../android-widget/src') { shared.each { include "it/zaramella/znotekeeper/${it}.java" } }
+    into layout.buildDirectory.dir('shared')
+}
+
+android {
+    namespace 'it.zaramella.znotekeeper'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'it.zaramella.znotekeeper'
+        minSdk 30
+        targetSdk 34
+        versionCode 100
+        versionName '1.0.0'
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['src', layout.buildDirectory.dir('shared')]
+            res.srcDirs = ['res']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+tasks.named('preBuild') { dependsOn copyShared }
+
+dependencies {
+    implementation 'androidx.wear.tiles:tiles:1.4.1'
+    implementation 'androidx.wear.protolayout:protolayout:1.2.1'
+    implementation 'androidx.wear.protolayout:protolayout-expression:1.2.1'
+    implementation 'androidx.concurrent:concurrent-futures:1.2.0'
+    implementation 'androidx.wear:wear-input:1.1.0'
+    implementation 'androidx.wear:wear-remote-interactions:1.1.0'
+    implementation 'com.google.zxing:core:3.5.3'
+}
