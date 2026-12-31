@@ -39,25 +39,25 @@ public class PickActivity extends Activity {
         }
         int w = getResources().getDisplayMetrics().widthPixels;
         LinearLayout col = box(LinearLayout.VERTICAL);
-        col.setPadding(w / 14, w / 14, w / 14, w / 14);
+        col.setPadding(w / 40, w / 14, w / 40, w / 14);
 
         sub = label("", 14, Tasks.MUTED);
         col.addView(sub);
 
         LinearLayout mid = box(LinearLayout.HORIZONTAL);
-        mid.addView(button("−", Tasks.CARD, Tasks.TEXT, 44, () -> step(-1)));
+        mid.addView(button("−", Tasks.CARD, Tasks.TEXT, 42, () -> step(-1)));
         a = label("", isTime ? 34 : 22, Tasks.TEXT);
-        a.setMinWidth(dp(isTime ? 48 : 92));
+        a.setMinWidth(dp(isTime ? 46 : 92));
         mid.addView(a);
         if (isTime) {
             mid.addView(label(":", 30, Tasks.MUTED));
             b = label("", 34, Tasks.TEXT);
-            b.setMinWidth(dp(48));
+            b.setMinWidth(dp(46));
             mid.addView(b);
             a.setOnClickListener(x -> field(false));
             b.setOnClickListener(x -> field(true));
         }
-        mid.addView(button("+", Tasks.CARD, Tasks.TEXT, 44, () -> step(1)));
+        mid.addView(button("+", Tasks.CARD, Tasks.TEXT, 42, () -> step(1)));
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mp.topMargin = mp.bottomMargin = dp(10);
         col.addView(mid, mp);
@@ -164,8 +164,8 @@ public class PickActivity extends Activity {
         g.setColor(bg);
         t.setBackground(g);
         t.setOnClickListener(v -> tap.run());
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(size > 0 ? dp(size) : dp(76), dp(44));
-        p.setMargins(dp(4), 0, dp(4), 0);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(size > 0 ? dp(size) : dp(76), dp(size > 0 ? size : 44));
+        p.setMargins(dp(3), 0, dp(3), 0);
         t.setLayoutParams(p);
         return t;
     }

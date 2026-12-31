@@ -40,8 +40,7 @@ public class PairActivity extends Activity {
         FrameLayout f = new FrameLayout(this);
         f.setBackgroundColor(Color.WHITE);
         qr = new ImageView(this);
-        int side = Math.round(w * .62f);
-        f.addView(qr, new FrameLayout.LayoutParams(side, side, Gravity.CENTER));
+        f.addView(qr);
         top = label(w, Gravity.TOP);
         bottom = label(w, Gravity.BOTTOM);
         f.addView(top);
@@ -93,6 +92,9 @@ public class PairActivity extends Activity {
             int n = m.getWidth();
             Bitmap bm = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
             for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) bm.setPixel(x, y, m.get(x, y) ? Color.BLACK : Color.WHITE);
+            // Quadretti di pixel interi: più facili da leggere per la fotocamera.
+            int side = Math.round(getResources().getDisplayMetrics().widthPixels * .64f) / n * n;
+            qr.setLayoutParams(new FrameLayout.LayoutParams(side, side, Gravity.CENTER));
             BitmapDrawable d = new BitmapDrawable(getResources(), bm);
             d.setFilterBitmap(false);
             d.setAntiAlias(false);

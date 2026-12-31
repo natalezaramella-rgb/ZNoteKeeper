@@ -36,18 +36,22 @@ import com.google.common.util.concurrent.ListenableFuture;
 import org.json.JSONObject;
 
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Riquadro accanto al quadrante: le prime tre attività dell'elenco scelto, da spuntare lì, e «+». */
 public class TasksTile extends TileService {
     private static final String RES = "1", DONE = "done:";
     private static final int SHOWN = 3;
+    /** Non quello delle schermate: una chiamata lenta al sito non deve lasciare vuoto il riquadro. */
+    private static final ExecutorService OWN = Executors.newSingleThreadExecutor();
 
     @NonNull
     @Override
     protected ListenableFuture<TileBuilders.Tile> onTileRequest(@NonNull RequestBuilders.TileRequest q) {
         String tap = q.getCurrentState().getLastClickableId();
         return CallbackToFutureAdapter.getFuture(f -> {
-            Screen.IO.execute(() -> {
+            OWN.execute(() -> {
                 try {
                     if (tap.startsWith(DONE)) DoneJob.start(this, tap.substring(DONE.length()));
                     f.set(new TileBuilders.Tile.Builder()
@@ -90,7 +94,6 @@ public class TasksTile extends TileService {
         JSONObject cache = Store.cache(this);
         String list = Tasks.list(this, cache);
         List<Tasks.Row> rows = Tasks.rows(cache, list);
-        int more = rows.size() - SHOWN;
         c.addContent(new Box.Builder().setWidth(dp(120)).addContent(
                 text(Tasks.title(cache, list) + (rows.isEmpty() ? "" : " · " + rows.size()), 13, Tasks.ACCENT, true, 1)).build());
         c.addContent(gap(4));
@@ -98,10 +101,13 @@ public class TasksTile extends TileService {
             String err = Store.error(this);
             c.addContent(gap(16)).addContent(text(err != null ? err : "Nessuna attività da fare", 14, Tasks.MUTED, false, 3)).addContent(gap(16));
         }
-        for (int i = 0; i < Math.min(SHOWN, rows.size()); i++) c.addContent(line(rows.get(i))).addContent(gap(3));
+        for (int i = 0; i < Math.min(SHOWN, rows.size()); i++) {
+            // La prima riga sta dove il cerchio è più stretto.
+            c.addContent(new Box.Builder().setWidth(expand()).setModifiers(new Modifiers.Builder().setPadding(
+                    new Padding.Builder().setStart(dp(i == 0 ? 10 : 0)).setEnd(dp(i == 0 ? 10 : 0)).build()).build()).addContent(line(rows.get(i))).build()).addContent(gap(3));
+        }
         c.addContent(gap(2)).addContent(new Row.Builder().setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
                 .addContent(add()).build());
-        if (more > 0) c.addContent(text("altre " + more, 11, Tasks.MUTED, false, 1));
         return page(c.build(), "app");
     }
 
@@ -114,8 +120,8 @@ public class TasksTile extends TileService {
 
     private LayoutElement line(Tasks.Row r) {
         Column.Builder t = new Column.Builder().setWidth(expand()).setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_START)
-                .addContent(text((r.star ? "★ " : "") + r.title, 14, Tasks.TEXT, false, 1));
-        if (!r.meta.isEmpty()) t.addContent(text(r.meta, 11, r.metaColor, false, 1));
+                .addContent(left((r.star ? "★ " : "") + r.title, 14, Tasks.TEXT));
+        if (!r.meta.isEmpty()) t.addContent(left(r.meta, 11, r.metaColor));
         return new Row.Builder().setWidth(expand()).setHeight(dp(40)).setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
                 .setModifiers(new Modifiers.Builder().setBackground(new Background.Builder().setColor(argb(Tasks.CARD))
                                 .setCorner(new Corner.Builder().setRadius(dp(20)).build()).build())
@@ -145,6 +151,12 @@ public class TasksTile extends TileService {
 
     private static Spacer gap(int h) {
         return new Spacer.Builder().setHeight(dp(h)).build();
+    }
+
+    private static Text left(String s, int size, int color) {
+        return new Text.Builder().setText(s).setMaxLines(1).setOverflow(LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE)
+                .setMultilineAlignment(LayoutElementBuilders.TEXT_ALIGN_START)
+                .setFontStyle(new FontStyle.Builder().setSize(sp(size)).setColor(argb(color)).build()).build();
     }
 
     private static Text text(String s, int size, int color, boolean bold, int lines) {
