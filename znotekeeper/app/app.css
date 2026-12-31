@@ -1109,7 +1109,7 @@ body.offline .app.desk .navscr.up{top:22px}
 .psth summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px}
 .psth summary span{color:var(--muted)}
 .psth .pnsnip{margin:8px 0 4px}
-/* 3.37.0: progetti Azure DevOps collegati e avanzamento scritto da Claude */
+/* 3.39.0: progetti Azure DevOps collegati e avanzamento scritto da Claude */
 .dvlinks{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-bottom:8px}
 .dvlink{display:inline-flex;align-items:center;gap:4px;max-width:100%}
 .dvlink button{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;color:inherit}

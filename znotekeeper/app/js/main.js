@@ -25,6 +25,7 @@ import { importInbox } from './mailin.js';
 import * as gtasks from './gtasks.js';
 import * as calfeeds from './calfeeds.js';
 import * as claude from './claude.js';
+import * as watch from './watch.js';
 import * as crm from './crm.js';
 import * as people from './people.js';
 import * as crmShared from './crm-shared.js';
@@ -157,6 +158,7 @@ function message(title, html) {
 // ---------- avvio ----------
 async function boot() {
   claude.capture();
+  watch.capture();
   installSprite();
   shell();
   try { settings.applyTheme(); } catch (e) { /* */ }
@@ -263,6 +265,8 @@ async function enter({ readonly, fresh }) {
   calfeeds.tick();
   // Claude ha chiesto di collegarsi (?claude=…): ora che l'app è sbloccata, lo chiediamo all'utente.
   claude.pendingFlow().catch(e => console.warn(e));
+  // QR code dell'orologio (#w=…).
+  watch.pendingFlow().catch(e => console.warn(e));
   if (!app.readonly) setTimeout(() => claude.markOldTasks().then(() => claude.tidyTasks()).catch(e => console.warn(e)), 2000);
 }
 
@@ -291,6 +295,8 @@ function startPolling() {
   }, 25000);
 }
 window.addEventListener('online', () => { if (S.space) store.sync().then(ok => { if (ok && S.inbox) importInbox(); }).catch(() => {}); });
+// App già aperta quando si inquadra il QR code dell'orologio.
+window.addEventListener('hashchange', () => { if (watch.capture() && started && S.space) watch.pendingFlow().catch(e => console.warn(e)); });
 window.addEventListener('focus', () => { if (S.space && !S.syncing) store.sync().catch(() => {}); });
 
 // ---------- Kanban scorrevoli a destra/sinistra su PC ----------

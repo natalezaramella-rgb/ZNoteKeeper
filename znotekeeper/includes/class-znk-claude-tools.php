@@ -1297,7 +1297,7 @@ class ZNK_Claude_Tools
         return $o;
     }
 
-    // ----- Azure DevOps (3.37.0): collegamenti dell'utente (d.devops) e avanzamento scritto da Claude (d.dev, d.devHist, d.devW, d.devWHist, d.devErr) -----
+    // ----- Azure DevOps (3.39.0): collegamenti dell'utente (d.devops) e avanzamento scritto da Claude (d.dev, d.devHist, d.devW, d.devWHist, d.devErr) -----
 
     const DEV_MAX = 300;
 

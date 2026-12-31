@@ -1,4 +1,4 @@
-// 3.37.0: progetti collegati ad Azure DevOps.
+// 3.39.0: progetti collegati ad Azure DevOps.
 // d.devops = [{ id, name, url }]: i progetti DevOps collegati, li mette l'utente.
 // d.dev = { md, v, at } e d.devHist = [versioni precedenti]: riassunto giornaliero, lo scrive solo Claude dal connettore.
 // d.devW = { md, v, at, from, to } e d.devWHist: riassunto settimanale; from e to sono il lunedì e la domenica (AAAA-MM-GG).

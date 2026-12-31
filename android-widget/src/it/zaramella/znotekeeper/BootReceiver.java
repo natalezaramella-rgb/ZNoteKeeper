@@ -9,8 +9,7 @@ public class BootReceiver extends BroadcastReceiver {
     public void onReceive(Context c, Intent i) {
         if (Store.paired(c)) {
             RefreshJob.schedule(c);
-            TasksWidget.updateAll(c);
-            Voice.schedule(c);
+            Platform.synced(c);
         }
     }
 }
