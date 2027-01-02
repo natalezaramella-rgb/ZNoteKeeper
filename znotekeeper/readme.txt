@@ -1,7 +1,7 @@
 === ZNoteKeeper ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 3.40.0
+Stable tag: 3.41.0
 License: GPLv2 or later
 
 Diario (gruppi › sezioni › pagine) e attività in stile Google Tasks, cifrati nel browser, usabili come app (PWA) su telefono e PC.
@@ -429,3 +429,5 @@ Versione 3.28.2: accesso. Chi ha la verifica in due passaggi del sito (WP 2FA) e
 Versione 3.38.0: app per Galaxy Watch e altri orologi Wear OS, con le attività al polso e un riquadro accanto al quadrante (vedi «Galaxy Watch e altri orologi Wear OS»). Impostazioni › App sul telefono e sul PC › Galaxy Watch.
 
 Versione 3.40.0: CRM, lead e campagne di ricerca in una griglia stile Excel, con importazione, presa in carico, statistiche, qualifica su più righe divisa tra gli agenti e cruscotto degli scarti; strumenti per le campagne nel connettore Claude (vedi «Lead e campagne nel CRM»).
+
+Versione 3.41.0: progetti collegati ad Azure DevOps. Dal menu ⋮ del progetto, «Collega ad Azure DevOps…» aggiunge l'indirizzo di uno o più progetti DevOps. Il riquadro «Avanzamento DevOps», sotto «Ultimo stato progetto», mostra il riassunto giornaliero e quello settimanale, ognuno con il suo storico (300 versioni); li scrive solo Claude dal connettore e l'app non li modifica. Nei giorni senza novità non cambia nulla; se Claude non riesce a leggere DevOps compare un avviso con la data. La nuova sezione «Avanzamenti» (su telefono in Altro) elenca i riassunti di tutti i progetti: ultimo giorno, 7 giorni, 30 giorni o settimanale. Il sito non si collega a DevOps e non ne conserva credenziali: legge Claude, con gli strumenti progetti_devops e progetto_devops_salva. Collegamenti e riassunti sono cifrati come il resto del progetto.

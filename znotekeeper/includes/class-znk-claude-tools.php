@@ -438,6 +438,13 @@ class ZNK_Claude_Tools
                 'desc' => 'Modifica una voce esistente del progetto per id (da progetto_contesto o progetto_leggi): titolo, testo, fatto (per da fare) o superata (fatto=true per una decisione). Le note dell\'utente si possono modificare solo se l\'utente lo ha permesso.',
                 'props' => ['id' => $s('Id della voce.'), 'titolo' => $s('Nuovo titolo.'), 'testo' => $s('Nuovo testo.'), 'modo' => $s('Predefinito: sostituisci.', ['enum' => ['aggiungi', 'sostituisci', 'modifica']]), 'cerca' => $s('Con modo «modifica»: testo esatto da sostituire.'), 'fatto' => ['type' => 'boolean', 'description' => 'Da fare completata, o decisione superata.']],
                 'req' => ['id']],
+            'progetti_devops' => ['title' => 'Progetti collegati ad Azure DevOps', 'sec' => 'projects', 'rw' => 'r',
+                'desc' => 'Tutto quello che serve per il riassunto di Azure DevOps: i progetti ZNoteKeeper che hanno uno o più progetti DevOps collegati, con gli indirizzi, l\'ultimo «Avanzamento DevOps» salvato, «leggi_da» (da quando leggere le novità), i riassunti giornalieri della settimana precedente (per il riassunto settimanale) e i titoli delle attività e azioni, da confrontare con le user story. ZNoteKeeper non legge DevOps: le novità le prendi tu da lì, in sola lettura.',
+                'props' => ['progetto' => $s('Nome, id o #tag di un solo progetto; vuoto = tutti quelli collegati.')]],
+            'progetto_devops_salva' => ['title' => 'Salva avanzamento DevOps', 'sec' => 'projects', 'rw' => 'w',
+                'desc' => 'Salva nel campo «Avanzamento DevOps» del progetto una nuova versione del riassunto; la precedente va nello storico. Il riassunto è breve e senza dettagli delle singole issue: bug sistemati, cose importanti completate, eventuali blocchi, commit e commenti rilevanti delle pull request, e chi ha lavorato o fatto avanzare le user story. Se un\'attività di ZNoteKeeper corrisponde chiaramente a una user story, riportane l\'avanzamento qui, SENZA modificare l\'attività. Se non ci sono novità NON scrivere un testo: chiama solo con «letto_fino_a», così restano l\'ultimo riassunto e la sua data. Se la lettura di DevOps non riesce (anche per uno solo dei progetti collegati) indica «errore» e non «letto_fino_a».',
+                'props' => ['progetto' => $s('Nome o id del progetto.'), 'tipo' => $s('Predefinito: giornaliero. «settimanale» = riassunto della settimana precedente, da lunedì a domenica, in un campo suo con il proprio storico: vuole solo «testo».', ['enum' => ['giornaliero', 'settimanale']]), 'testo' => $s('Riassunto in Markdown. Solo se ci sono novità.'), 'letto_fino_a' => $s('Data e ora AAAA-MM-GG HH:MM in cui è iniziata la lettura riuscita di DevOps: la prossima riparte da qui.'), 'errore' => $s('Perché la lettura non è riuscita, in poche parole (es. «token scaduto»). Mai credenziali.')],
+                'req' => ['progetto']],
             'progetto_azione' => ['title' => 'Azione del progetto', 'sec' => 'projects', 'rw' => 'w',
                 'desc' => 'Aggiunge un\'azione al Kanban «Azioni» del progetto, oppure (con azione_id) ne cambia stato, testo, responsabili o scadenza. Per le azioni nate in una riunione usa riunione_aggiorna.',
                 'props' => ['progetto' => $s('Nome o id del progetto.'), 'azione_id' => $s('Id dell\'azione da modificare; vuoto per crearne una nuova.'), 'testo' => $s('Cosa va fatto.'), 'responsabili' => $people, 'scadenza' => $s($date), 'stato' => $ast],
@@ -1223,6 +1230,9 @@ class ZNK_Claude_Tools
         if ($at = ZNK_Claude_Files::listed($p['d'])) {
             $o['allegati'] = $at;
         }
+        if ($dv = self::devops_out($p['d'])) {
+            $o['devops'] = $dv;
+        }
         $notes = [];
         $cl = ['istruzioni' => null, 'contesto' => null, 'documenti' => [], 'decisioni' => [], 'diario' => []];
         foreach (self::pnotes($p, $data) as $n) {
@@ -1295,6 +1305,159 @@ class ZNK_Claude_Tools
         $o['creato'] = self::local($p['created'] . ' UTC');
         $o['modificato'] = self::upd($p);
         return $o;
+    }
+
+    // ----- Azure DevOps (3.41.0): collegamenti dell'utente (d.devops) e avanzamento scritto da Claude (d.dev, d.devHist, d.devW, d.devWHist, d.devErr) -----
+
+    const DEV_MAX = 300;
+
+    /** Collegamenti, ultimo riassunto e avviso di un progetto; null se non è collegato e non ha riassunti. */
+    private static function devops_out($d)
+    {
+        $links = [];
+        foreach ((isset($d['devops']) && is_array($d['devops']) ? $d['devops'] : []) as $l) {
+            if (is_array($l) && !empty($l['url'])) {
+                $links[] = ['nome' => isset($l['name']) ? (string) $l['name'] : '', 'url' => (string) $l['url']];
+            }
+        }
+        $s = isset($d['dev']) && is_array($d['dev']) && !empty($d['dev']['md']) ? $d['dev'] : null;
+        if (!$links && !$s) {
+            return null;
+        }
+        $o = ['collegati' => $links];
+        if ($s) {
+            $o['avanzamento'] = ['testo' => self::clip($s['md'], 8000), 'versione' => isset($s['v']) ? (int) $s['v'] : 1, 'del' => self::local(isset($s['at']) ? $s['at'] : null)];
+        }
+        $w = isset($d['devW']) && is_array($d['devW']) && !empty($d['devW']['md']) ? $d['devW'] : null;
+        if ($w) {
+            $o['settimanale'] = ['testo' => self::clip($w['md'], 12000), 'dal' => $w['from'], 'al' => $w['to']];
+        }
+        if (!empty($d['devErr']['t'])) {
+            $o['errore'] = ['testo' => (string) $d['devErr']['t'], 'dal' => self::local(isset($d['devErr']['at']) ? $d['devErr']['at'] : null)];
+        }
+        return $o;
+    }
+
+    /** Lunedì e domenica della settimana precedente, nel fuso del sito (AAAA-MM-GG). */
+    private static function last_week()
+    {
+        $m = new DateTime('monday this week', wp_timezone());
+        $s = clone $m;
+        return [$m->modify('-7 days')->format('Y-m-d'), $s->modify('-1 day')->format('Y-m-d')];
+    }
+
+    /** I riassunti giornalieri di quella settimana: ognuno si scrive il mattino dopo, quindi da martedì al lunedì seguente. */
+    private static function week_daily($d, $from, $to)
+    {
+        $lo = (new DateTime($from, wp_timezone()))->modify('+1 day')->format('Y-m-d');
+        $hi = (new DateTime($to, wp_timezone()))->modify('+1 day')->format('Y-m-d');
+        $out = [];
+        foreach (array_merge([isset($d['dev']) ? $d['dev'] : null], isset($d['devHist']) && is_array($d['devHist']) ? $d['devHist'] : []) as $x) {
+            $day = is_array($x) && !empty($x['md']) ? self::local(isset($x['at']) ? $x['at'] : null, 'Y-m-d') : null;
+            if ($day !== null && $day >= $lo && $day <= $hi) {
+                $out[] = ['scritto_il' => self::local($x['at']), 'testo' => self::clip($x['md'], 8000)];
+            }
+        }
+        return array_reverse($out);
+    }
+
+    public static function t_progetti_devops($a, ZNK_Claude_Data $data)
+    {
+        list($wf, $wt) = self::last_week();
+        $one = self::str($a, 'progetto') !== '';
+        $ps = $one ? [self::proj($a, $data)] : $data->kind('projects', 'project');
+        $flags = self::task_flags($data);
+        $all = $data->can('tasks') ? $data->all('tasks') : [];
+        $out = [];
+        foreach ($ps as $p) {
+            $dv = self::devops_out($p['d']);
+            if (!$dv || !$dv['collegati']) {
+                if ($one) {
+                    throw new ZNK_Claude_Err('Il progetto «' . self::title($p) . '» non è collegato ad Azure DevOps: lo collega l\'utente dal menu ⋮ del progetto.');
+                }
+                continue;
+            }
+            $s = isset($p['d']['dev']) ? $p['d']['dev'] : [];
+            $o = ['id' => $p['id'], 'titolo' => self::title($p)] + $dv;
+            $o['leggi_da'] = self::local(!empty($p['d']['devTo']) ? $p['d']['devTo'] : (isset($s['at']) ? $s['at'] : null));
+            $o['settimana_precedente'] = self::week_daily($p['d'], $wf, $wt);
+            $o['attivita'] = [];
+            foreach ($all as $t) {
+                if ($t['kind'] === 'task' && isset($t['d']['proj']) && $t['d']['proj'] === $p['id']) {
+                    $o['attivita'][] = ['titolo' => self::title($t), 'completata' => !empty($t['completed'])];
+                }
+            }
+            $o['azioni'] = array_map(function ($x) {
+                return ['testo' => $x['testo'], 'stato' => $x['stato']];
+            }, self::proj_acts($p, $data, $flags));
+            $out[] = $o;
+        }
+        return ['totale' => count($out), 'settimana' => ['dal' => $wf, 'al' => $wt], 'progetti' => $out];
+    }
+
+    public static function t_progetto_devops_salva($a, ZNK_Claude_Data $data)
+    {
+        $p = self::proj($a, $data);
+        $md = trim(self::text($a, 'testo'));
+        $err = self::str($a, 'errore', 300);
+        $week = self::str($a, 'tipo') === 'settimanale';
+        if ($week && ($md === '' || $err !== '' || self::str($a, 'letto_fino_a') !== '')) {
+            throw new ZNK_Claude_Err('Per il riassunto settimanale indica solo «testo»; «letto_fino_a» ed «errore» valgono per la lettura giornaliera. Nessuna modifica è stata salvata.');
+        }
+        $to = self::str($a, 'letto_fino_a') !== '' ? self::iso($a['letto_fino_a'], 'letto_fino_a') : null;
+        if ($md === '' && $err === '' && $to === null) {
+            throw new ZNK_Claude_Err('Indica «testo» (con novità), «letto_fino_a» (lettura riuscita) o «errore» (lettura non riuscita).');
+        }
+        if ($err !== '' && $to !== null) {
+            throw new ZNK_Claude_Err('Con «errore» non indicare «letto_fino_a»: la prossima lettura deve ripartire da dove era arrivata quella riuscita. Nessuna modifica è stata salvata.');
+        }
+        if (strlen($md) > 20000) {
+            throw new ZNK_Claude_Err('Riassunto troppo lungo: bastano poche righe.');
+        }
+        $now = self::js_iso(new DateTime('now', wp_timezone()));
+        if ($to !== null && $to > $now) {
+            throw new ZNK_Claude_Err('«letto_fino_a» è nel futuro.');
+        }
+        $it = $data->edit($p['id'], ['project']);
+        $d = $it['d'];
+        if (empty($d->devops)) {
+            throw new ZNK_Claude_Err('Il progetto «' . self::title($p) . '» non è collegato ad Azure DevOps: lo collega l\'utente dal menu ⋮ del progetto. Nessuna modifica è stata salvata.');
+        }
+        if ($week) {
+            list($from, $end) = self::last_week();
+            $old = isset($d->devW) && is_object($d->devW) && !empty($d->devW->md) ? $d->devW : null;
+            if ($old && $old->from === $from && trim($old->md) === $md) {
+                return ['progetto' => self::title($p), 'esito' => 'Riassunto settimanale già salvato.'];
+            }
+            if ($old) {
+                $d->devWHist = array_slice(array_merge([$old], isset($d->devWHist) && is_array($d->devWHist) ? $d->devWHist : []), 0, self::DEV_MAX);
+            }
+            $d->devW = (object) ['md' => $md, 'v' => ($old && isset($old->v) ? (int) $old->v : 0) + 1, 'at' => $now, 'from' => $from, 'to' => $end];
+            $data->save($it['id'], 'project', $d);
+            return ['progetto' => self::title($p), 'settimana' => ['dal' => $from, 'al' => $end], 'nuova_versione' => $d->devW->v, 'esito' => 'Riassunto settimanale salvato; il precedente è nello storico.'];
+        }
+        $old = isset($d->dev) && is_object($d->dev) && !empty($d->dev->md) ? $d->dev : null;
+        $fixed = false;
+        $new = $md !== '' && (!$old || trim($old->md) !== $md);
+        if ($new) {
+            if ($old) {
+                $d->devHist = array_slice(array_merge([$old], isset($d->devHist) && is_array($d->devHist) ? $d->devHist : []), 0, self::DEV_MAX);
+            }
+            $d->dev = (object) ['md' => $md, 'v' => ($old && isset($old->v) ? (int) $old->v : 0) + 1, 'at' => $now];
+        }
+        if ($err !== '') {
+            // Lo stesso guasto ripetuto conserva la data del primo giorno.
+            $same = isset($d->devErr->t) && $d->devErr->t === $err;
+            $d->devErr = (object) ['t' => $err, 'at' => isset($d->devErr->at) ? $d->devErr->at : $now];
+        } elseif ($to !== null) {
+            $d->devTo = $to;
+            $fixed = isset($d->devErr);
+            unset($d->devErr);
+        }
+        if ($new || ($err !== '' && !$same) || $fixed) { // nei giorni senza novità non si scrive nulla: nemmeno la data di modifica del progetto cambia
+            $data->save($it['id'], 'project', $d);
+        }
+        return ['progetto' => self::title($p), 'nuova_versione' => $new ? $d->dev->v : null, 'esito' => $err !== '' ? 'Avviso mostrato nel progetto.' : ($new ? 'Riassunto salvato; il precedente è nello storico.' : 'Nessuna novità: il riassunto e la sua data non cambiano.')];
     }
 
     /** Applica {nome campo: valore} a d.f (oggetto). */
@@ -2473,6 +2636,12 @@ class ZNK_Claude_Tools
         }
         if (trim($o['descrizione']) !== '') {
             $sec('Descrizione (dell\'utente)', [trim($o['descrizione'])]);
+        }
+        if (!empty($o['devops'])) {
+            $dv = $o['devops'];
+            $sec('Azure DevOps', array_merge(array_map(function ($l) {
+                return '- Collegato: ' . $l['nome'] . ' — ' . $l['url'];
+            }, $dv['collegati']), isset($dv['avanzamento']) ? ['', 'Avanzamento del ' . $dv['avanzamento']['del'] . ':', trim($dv['avanzamento']['testo'])] : [], isset($dv['errore']) ? ['', 'Lettura non riuscita dal ' . $dv['errore']['dal'] . ': ' . $dv['errore']['testo']] : []));
         }
         $sec('Note dell\'utente', array_map([__CLASS__, 'md_note'], $o['note']));
         if (!empty($o['attivita'])) {

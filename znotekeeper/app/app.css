@@ -1109,6 +1109,29 @@ body.offline .app.desk .navscr.up{top:22px}
 .psth summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px}
 .psth summary span{color:var(--muted)}
 .psth .pnsnip{margin:8px 0 4px}
+/* 3.41.0: progetti Azure DevOps collegati e avanzamento scritto da Claude */
+.dvlinks{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-bottom:8px}
+.dvlink{display:inline-flex;align-items:center;gap:4px;max-width:100%}
+.dvlink button{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;color:inherit}
+.dvlink button:hover{background:var(--line)}
+.dvlink button .i{width:12px;height:12px}
+.dvlink a{display:inline-flex;align-items:center;gap:5px;min-width:0;color:inherit;text-decoration:none;overflow-wrap:anywhere}
+.dvlink a:hover{text-decoration:underline}
+.dverr{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px;font-size:13px;color:var(--danger)}
+.dverr .i{flex:none;margin-top:1px}
+.dverr span{min-width:0;overflow-wrap:anywhere}
+.dvper{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.dvper button{min-height:32px;padding:0 12px}
+.dvhint{font-size:12.5px;margin:6px 0 0}
+/* il riassunto si legge tutto: niente altezza massima né sfumatura */
+.dvmd.pnsnip,.dvcard .pnsnip{margin:0;max-height:none;cursor:auto;-webkit-mask-image:none;mask-image:none}
+.dvsection{padding:4px 16px 24px;max-width:860px}
+.app.desk .dvsection{padding:4px 24px 32px}
+.dvcard{border-top:1px solid var(--line);padding:14px 0}
+.dvcard h2{margin:0 0 6px;font-size:17px}
+.dvcard h2 button{display:inline-flex;align-items:center;gap:6px;font:inherit;font-weight:700;color:inherit;text-align:left;overflow-wrap:anywhere}
+.dvcard h2 button:hover{text-decoration:underline}
+.dvwhen{font-size:12.5px;color:var(--muted);margin:8px 0 2px}
 /* sezione «Bacheche»: su PC elenco a sinistra e bacheca a destra */
 .bsection{padding:4px 16px 24px}
 .bsection .bside .btn{margin-top:8px}
